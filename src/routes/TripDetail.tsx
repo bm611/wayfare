@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
@@ -8,6 +8,7 @@ import {
   FunnelSimple,
   MagnifyingGlass,
   MapPin,
+  MapTrifold,
   PencilSimple,
   Plus,
   Trash,
@@ -22,13 +23,26 @@ import { Button } from "../components/Button";
 import { IconButton } from "../components/Brand";
 import { Menu } from "../components/Menu";
 import { TripSheet } from "../components/TripSheet";
+import { PlanView } from "../components/PlanView";
+import { PlanItemSheet } from "../components/PlanItemSheet";
 import { CATEGORY_LIST } from "../lib/categories";
 import { EmptyState, ErrorNote, ExpenseRowSkeleton } from "../components/States";
 import { useExpenses } from "../hooks/useExpenses";
+import { usePlanItems } from "../hooks/usePlanItems";
 import { useTrip } from "../hooks/useTrips";
-import { dateRange, money, phaseLabel, shortDate, symbolFor, tripPhase } from "../lib/format";
+import { dateRange, money, phaseLabel, shortDate, symbolFor, todayISO, tripPhase } from "../lib/format";
 import { cx } from "../lib/cx";
-import type { Expense } from "../lib/types";
+import type { Expense, PlanItem, Trip } from "../lib/types";
+
+type View = "plan" | "budget";
+
+/** Where a new plan item starts: today during the trip, else its first day, else undated. */
+function defaultPlanDate(trip: Trip) {
+  const phase = tripPhase(trip);
+  if (phase.kind === "active") return todayISO();
+  if (phase.kind === "upcoming") return trip.start_date;
+  return null;
+}
 
 
 export function TripDetail() {
@@ -54,6 +68,40 @@ export function TripDetail() {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+
+  const {
+    items: planItems,
+    loading: planLoading,
+    error: planError,
+    reload: reloadPlan,
+    addItem: addPlanItem,
+    updateItem: updatePlanItem,
+    deleteItem: deletePlanItem,
+  } = usePlanItems(id);
+  const [planSheetOpen, setPlanSheetOpen] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<PlanItem | null>(null);
+  const [planDate, setPlanDate] = useState("");
+
+  // The view lives in the URL so a reload, or the back button from elsewhere,
+  // returns to the same one.
+  const [params, setParams] = useSearchParams();
+  const requestedView = params.get("view");
+  const setView = (next: View) => setParams((current) => {
+    const updated = new URLSearchParams(current);
+    updated.set("view", next);
+    return updated;
+  }, { replace: true });
+
+  function openNewPlan(date: string | null) {
+    setEditingPlan(null);
+    setPlanDate(date ?? "");
+    setPlanSheetOpen(true);
+  }
+
+  function openEditPlan(item: PlanItem) {
+    setEditingPlan(item);
+    setPlanSheetOpen(true);
+  }
 
   const spent = useMemo(() => expenses.reduce((sum, e) => sum + e.amount, 0), [expenses]);
   const filteredExpenses = useMemo(() => expenses.filter((expense) =>
@@ -97,6 +145,10 @@ export function TripDetail() {
 
   const symbol = symbolFor(trip.currency);
   const phase = tripPhase(trip);
+  // Before and during a trip the plan is what you need; afterwards, what it cost.
+  const view: View = requestedView === "plan" || requestedView === "budget"
+    ? requestedView
+    : phase.kind === "past" ? "budget" : "plan";
   const remaining = trip.budget - spent;
   const hasBudget = trip.budget > 0;
   const finished = phase.kind === "past";
@@ -160,6 +212,22 @@ export function TripDetail() {
           </p>
         </header>
 
+        <ViewSwitch view={view} onChange={setView} />
+
+        {view === "plan" ? (
+          <div id="trip-plan" role="tabpanel" aria-labelledby="tab-plan">
+            <PlanView
+              trip={trip}
+              items={planItems}
+              loading={planLoading}
+              error={planError}
+              onRetry={() => void reloadPlan()}
+              onAdd={openNewPlan}
+              onSelect={openEditPlan}
+            />
+          </div>
+        ) : (
+        <div id="trip-budget" role="tabpanel" aria-labelledby="tab-budget" className="flex flex-col gap-6">
         {/* The booking panel: the one number that matters, then how it got there. */}
         <section className="flex flex-col gap-3 rounded-card bg-cloud p-5">
           <p className="type-body text-ash">
@@ -320,7 +388,19 @@ export function TripDetail() {
             </div>
           )}
         </section>
+        </div>
+        )}
       </motion.div>
+
+      <PlanItemSheet
+        open={planSheetOpen}
+        onClose={() => setPlanSheetOpen(false)}
+        editing={editingPlan}
+        defaultDate={planDate}
+        onCreate={addPlanItem}
+        onUpdate={updatePlanItem}
+        onDelete={deletePlanItem}
+      />
 
       <ExpenseSheet
         open={sheetOpen}
@@ -347,7 +427,7 @@ export function TripDetail() {
         title={`Delete ${trip.name}?`}
       >
         <p className="type-body text-ash">
-          This removes the trip and all{" "}
+          This removes the trip, its plan, and all{" "}
           <span className="tabular text-ink">{expenses.length}</span> expenses on it.
           It cannot be undone.
         </p>
@@ -362,18 +442,62 @@ export function TripDetail() {
       </Sheet>
 
       {/* Floats bottom-right, as on the phones; the page pads its foot so the
-          last amount is never hidden under it. */}
+          last row is never hidden under it. It adds to whichever view is showing. */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[700px] justify-end px-6 safe-b">
         <Button
           variant="accent"
-          onClick={openNew}
+          onClick={view === "plan" ? () => openNewPlan(defaultPlanDate(trip)) : openNew}
           className="pointer-events-auto min-w-[170px] shadow-float"
         >
           <Plus size={18} weight="bold" />
-          Add expense
+          {view === "plan" ? "Add to plan" : "Add expense"}
         </Button>
       </div>
     </main>
+  );
+}
+
+/**
+ * Plan or Budget: a two-segment control on a cloud track, the chosen segment
+ * lifted onto white. Arrow keys move between the tabs, as a tablist should.
+ */
+function ViewSwitch({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+  const tabs: { key: View; label: string; icon: React.ReactNode }[] = [
+    { key: "plan", label: "Plan", icon: <MapTrifold size={16} weight="bold" aria-hidden /> },
+    { key: "budget", label: "Budget", icon: <Wallet size={16} weight="bold" aria-hidden /> },
+  ];
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next = view === "plan" ? "budget" : "plan";
+    onChange(next);
+    document.getElementById(`tab-${next}`)?.focus();
+  }
+  return (
+    <div role="tablist" aria-label="Trip view" onKeyDown={onKeyDown} className="grid grid-cols-2 gap-1 rounded-pill bg-cloud p-1">
+      {tabs.map((tab) => {
+        const selected = view === tab.key;
+        return (
+          <button
+            key={tab.key}
+            id={`tab-${tab.key}`}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`trip-${tab.key}`}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(tab.key)}
+            className={cx(
+              "press inline-flex min-h-11 items-center justify-center gap-2 rounded-pill type-label transition-colors",
+              selected ? "bg-canvas text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)]" : "text-ash hover:text-ink",
+            )}
+          >
+            {tab.icon}
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

@@ -104,8 +104,8 @@ Each trip gets a day-by-day itinerary beside its budget. It is being built in
 phases, web first:
 
 1. **Foundation** — done. The `plan_items` table, its rules and tests.
-2. **Web Plan tab** — a Plan / Budget switch on the trip page, one section per
-   day, and a form for each kind of item.
+2. **Web Plan tab** — done. A Plan / Budget switch on the trip page, one
+   section per day, and a form for each kind of item.
 3. **Budget link** — estimated costs, a planned total against the budget, and
    turning a plan item into an expense in one tap.
 4. **Android**, then **iOS**.
@@ -115,6 +115,26 @@ One table holds every kind of item (`flights`, `stays`, `activities`,
 item keeps its glyph). Fields only one kind has, such as a flight number or a
 seat, live in a `details` JSON object whose shape is in `PlanDetails` in
 `src/lib/types.ts`.
+
+On the web:
+
+- The trip page has a **Plan / Budget** switch. It opens on Plan before and
+  during a trip and on Budget afterwards; the choice is kept in the URL
+  (`?view=plan` / `?view=budget`), so a reload stays put.
+- The plan shows **every day of the trip**, numbered, plus *Before the trip* and
+  *After the trip* for anything outside its dates, and *Not scheduled yet* for
+  ideas without a date. A trip without dates lists only the days with
+  something on them.
+- A stay appears on check-in, on each night between ("Night 2 of 3") and on
+  check-out; an overnight flight departs one day and arrives the next. Within a
+  day: timed items in order, then untimed ones, then stays carrying on from the
+  night before.
+- During the trip the page opens scrolled to **Today**, and the next timed item
+  is marked *Next*.
+- Each day header has a **+** that adds an item on that day; the floating
+  button adds on today (during the trip) or the first day (before it).
+- The layout logic is `src/lib/plan.ts`, kept pure so `tests/unit/plan.mjs`
+  can test it and the native apps can port it.
 
 Dates and times are **local wall-clock values with no time zone**, read exactly
 as a ticket prints them, so nothing moves when the phone changes zone mid-trip.
