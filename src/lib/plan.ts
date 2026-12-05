@@ -1,4 +1,4 @@
-import type { PlanDetails, PlanItem, PlanKind } from "./types";
+import type { PlanDetails, PlanItem, PlanKind } from "./types.ts";
 
 /*
  * Lays a trip's plan out day by day. Pure and dependency-free so the unit tests
@@ -347,7 +347,10 @@ export function draftToRow(draft: PlanDraft) {
   };
 }
 
-export function itemToDraft(item: PlanItem): PlanDraft {
+/** An item, or a row about to become one, as the form edits it. */
+export function itemToDraft(item: Pick<PlanItem,
+  "kind" | "title" | "start_date" | "start_time" | "end_date" | "end_time" | "location" | "confirmation" | "note" | "details"
+>): PlanDraft {
   const details: Record<string, string> = {};
   for (const [key, value] of Object.entries(item.details ?? {})) {
     if (typeof value === "string") details[key] = value;

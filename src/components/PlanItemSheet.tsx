@@ -61,6 +61,8 @@ export function PlanItemSheet({
   onClose,
   editing,
   defaultDate,
+  draft: prefill = null,
+  labels,
   onCreate,
   onUpdate,
   onDelete,
@@ -70,6 +72,10 @@ export function PlanItemSheet({
   editing: PlanItem | null;
   /** The day a new item starts on, if it was added from a day's header. */
   defaultDate: string;
+  /** A new item filled in already, such as one read from a pasted booking. */
+  draft?: PlanDraft | null;
+  /** Wording for when the sheet isn't simply adding to the plan. */
+  labels?: { eyebrow: string; title: string; submit: string };
   onCreate: (row: Row) => Promise<unknown>;
   onUpdate: (id: string, patch: Partial<Row>) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
@@ -86,7 +92,7 @@ export function PlanItemSheet({
   // Reload the draft whenever the sheet opens on a different item or day.
   useEffect(() => {
     if (!open) return;
-    const next = editing ? itemToDraft(editing) : blankDraft("activities", defaultDate);
+    const next = editing ? itemToDraft(editing) : prefill ?? blankDraft("activities", defaultDate);
     // oxlint-disable-next-line react/set-state-in-effect -- the sheet resets once per opening, like ExpenseSheet.
     setDraft(next);
     setInitial(JSON.stringify(next));
@@ -94,11 +100,12 @@ export function PlanItemSheet({
     setFailure(null);
     setSaving(false);
     setConfirmDelete(false);
-    setMore(!!editing && !!(
-      editing.confirmation || editing.note ||
-      Object.keys(editing.details ?? {}).some((key) => !MAIN_DETAILS.includes(key as keyof PlanDetails))
+    // Open the extra fields whenever something is already in them.
+    setMore(!!(
+      next.confirmation || next.note ||
+      Object.entries(next.details).some(([key, value]) => value && !MAIN_DETAILS.includes(key as keyof PlanDetails))
     ));
-  }, [open, editing, defaultDate]);
+  }, [open, editing, defaultDate, prefill]);
 
   const set = <K extends keyof PlanDraft>(key: K, value: PlanDraft[K]) =>
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -173,10 +180,10 @@ export function PlanItemSheet({
       onClose={onClose}
       dirty={initial !== "" && JSON.stringify(draft) !== initial}
       busy={saving}
-      eyebrow={editing ? "Edit plan" : "Add to plan"}
-      title={editing ? "Change the details" : "What's the plan?"}
+      eyebrow={labels?.eyebrow ?? (editing ? "Edit plan" : "Add to plan")}
+      title={labels?.title ?? (editing ? "Change the details" : "What's the plan?")}
       footer={<Button type="submit" form={formId} variant="accent" full loading={saving}>
-        {editing ? "Save changes" : "Add to plan"}
+        {labels?.submit ?? (editing ? "Save changes" : "Add to plan")}
       </Button>}
     >
       <form id={formId} onSubmit={submit} className="flex flex-col gap-5" noValidate>
@@ -214,7 +221,7 @@ export function PlanItemSheet({
           onChange={(e) => set("title", e.target.value)}
           error={errors.title}
           maxLength={120}
-          autoFocus={!editing}
+          autoFocus={!editing && !prefill}
         />
 
         {mainDetails.length > 0 && (

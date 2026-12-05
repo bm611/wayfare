@@ -1,4 +1,4 @@
-import type { StampArt } from "./stamp";
+import type { StampArt } from "./stamp.ts";
 
 export const CATEGORY_KEYS = [
   "flights",
