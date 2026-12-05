@@ -154,11 +154,55 @@ extension View {
     scrollContentBackground(.hidden).background(Palette.canvas).foregroundStyle(Palette.ink)
   }
 
+  /// A root screen: the stamp-tint wash behind everything, so the glass bars
+  /// and buttons above it have colour to refract.
+  func ambientScreen() -> some View {
+    scrollContentBackground(.hidden).background { AmbientBackground() }
+      .foregroundStyle(Palette.ink)
+  }
+
+  /// A sheet shown at partial height. Nothing is painted behind it, so the
+  /// sheet itself is the system's glass; solid fields and cards sit on it.
+  func glassSheet() -> some View {
+    scrollContentBackground(.hidden).foregroundStyle(Palette.ink)
+  }
+
   /// A solid content surface: no shadow, since depth belongs to the glass.
   func surface(
     _ fill: Color = Palette.surface, radius: CGFloat = Radius.card
   ) -> some View {
     background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+  }
+}
+
+/// The four stamp tints pooled softly at the top and bottom of the canvas,
+/// where the glass sits. Static: it never scrolls or drifts, so nothing moves
+/// behind text. Under Increase Contrast it gives way to the plain canvas.
+struct AmbientBackground: View {
+  @Environment(\.colorSchemeContrast) private var contrast
+  @Environment(\.colorScheme) private var scheme
+  var body: some View {
+    ZStack {
+      Palette.canvas
+      if contrast == .standard {
+        pool(.sky, at: UnitPoint(x: 0.95, y: 0), reach: 0.55)
+        pool(.lilac, at: UnitPoint(x: 0, y: 0.05), reach: 0.45)
+        pool(.peach, at: UnitPoint(x: 1, y: 1), reach: 0.5)
+        pool(.sage, at: UnitPoint(x: 0.05, y: 0.95), reach: 0.45)
+      }
+    }
+    .ignoresSafeArea()
+    .accessibilityHidden(true)
+  }
+
+  /// One tint fading out from a point; `reach` is a share of the screen's height.
+  private func pool(_ tint: StampTint, at center: UnitPoint, reach: CGFloat) -> some View {
+    GeometryReader { geometry in
+      RadialGradient(
+        colors: [tint.wash.opacity(scheme == .dark ? 0.55 : 0.75), tint.wash.opacity(0)],
+        center: center, startRadius: 0,
+        endRadius: max(geometry.size.width, geometry.size.height) * reach)
+    }
   }
 }
 

@@ -61,7 +61,7 @@ struct TripsScreen: View {
         .padding(.horizontal, 20).padding(.bottom, 24)
         .frame(maxWidth: 700).frame(maxWidth: .infinity)
       }
-      .canvasScreen().refreshable { await store.refresh() }
+      .ambientScreen().refreshable { await store.refresh() }
       .navigationTitle("Your trips")
       .navigationBarTitleDisplayMode(.large)
       .toolbar { toolbar }
@@ -93,6 +93,9 @@ struct TripsScreen: View {
         Image(systemName: "airplane.departure").font(.system(size: 15, weight: .semibold))
         Text("wayfare").typeStyle(.titleMedium)
       }
+      // The toolbar proposes no width to a bare item, which truncated the
+      // wordmark to a sliver; it takes its ideal size instead.
+      .fixedSize()
       .foregroundStyle(Palette.accentInk)
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
@@ -111,9 +114,15 @@ struct TripsScreen: View {
     ToolbarSpacer(.flexible, placement: .bottomBar)
     ToolbarItem(placement: .bottomBar) {
       Button { newTrip = true } label: {
-        Label("New trip", systemImage: "plus").labelStyle(.titleAndIcon).typeStyle(.labelLarge)
-          .padding(.horizontal, 6)
+        // Not a `Label`: the bottom bar forces labels to icon-only, which hid
+        // the words. An explicit stack keeps "New trip" readable.
+        HStack(spacing: 6) {
+          Image(systemName: "plus").font(.system(size: 15, weight: .semibold))
+          Text("New trip").typeStyle(.labelLarge)
+        }
+        .padding(.horizontal, 6)
       }
+      .accessibilityLabel("New trip")
       .buttonStyle(.glassProminent).tint(Palette.glassTint)
     }
   }
@@ -341,7 +350,7 @@ struct JoinForm: View {
           WayfareTextField(label: "Invite code", text: $code, error: error)
             .textInputAutocapitalization(.characters).autocorrectionDisabled()
         }.padding(24).frame(maxWidth: 700).frame(maxWidth: .infinity)
-      }.canvasScreen()
+      }.glassSheet()
         .safeAreaBar(edge: .bottom, spacing: 0) {
           ActionBar { PrimaryButton(title: "Join trip", busy: busy, action: join) }
         }
@@ -355,6 +364,8 @@ struct JoinForm: View {
           }
         }
     }.onAppear { code = store.pendingInvite }.interactiveDismissDisabled(busy)
+      // One field and one button: a half-height glass sheet, not a full page.
+      .presentationDetents([.medium])
   }
 
   private func join() {

@@ -569,7 +569,7 @@ struct SharingScreen: View {
           if let error { Notice(text: error, isError: true) }
         }
         .padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
-      }.canvasScreen().disabled(busy).navigationTitle("Travel companions")
+      }.glassSheet().disabled(busy).navigationTitle("Travel companions")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } } }
         .confirmationDialog(
@@ -596,6 +596,8 @@ struct SharingScreen: View {
           Text("They will lose access to this shared ledger.")
         }
     }
+    // Opens at half height on glass; pull up for a long traveller list.
+    .presentationDetents([.medium, .large])
   }
   /// The invite as a ticket in the trip's tint: the code to read out, and the
   /// glass button that shares the link.
