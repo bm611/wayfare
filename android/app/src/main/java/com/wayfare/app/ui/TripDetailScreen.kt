@@ -6,9 +6,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.Edit
@@ -171,6 +174,7 @@ fun TripDetailScreen(
     var showPlanItem by remember { mutableStateOf(false) }
     var editingPlanItem by remember { mutableStateOf<PlanItem?>(null) }
     var planDate by remember { mutableStateOf<LocalDate?>(null) }
+    var showImport by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     fun openPlanItem(item: PlanItem?, date: LocalDate?) {
         editingPlanItem = item
@@ -238,6 +242,7 @@ fun TripDetailScreen(
                     view = state.view,
                     onChange = viewModel::setView,
                     scrollBehavior = toolbarScroll,
+                    onPaste = { showImport = true },
                     onAdd = {
                         if (state.view == TripView.Plan) {
                             openPlanItem(null, defaultPlanDate(trip))
@@ -285,6 +290,7 @@ fun TripDetailScreen(
                                 isOwner = trip.ownerId == accountId,
                                 onAddPlanItem = { date -> openPlanItem(null, date) },
                                 onOpenPlanItem = { item -> openPlanItem(item, item.startDate) },
+                                onImport = { showImport = true },
                                 onOpenExpense = { expense ->
                                     when {
                                         expense.syncState != SyncState.Synced -> unsyncedExpense = expense
@@ -307,6 +313,12 @@ fun TripDetailScreen(
                 editingPlanItem?.let { viewModel.updatePlanItem(it.id, draft) } ?: viewModel.createPlanItem(draft)
             },
             onDelete = editingPlanItem?.let { item -> suspend { viewModel.deletePlanItem(item.id) } },
+        )
+        if (trip != null && showImport) BookingImportSheet(
+            planItems = state.planItems,
+            onDismiss = { showImport = false },
+            onRead = viewModel::readBooking,
+            onAdd = viewModel::createPlanItem,
         )
         if (trip != null && showExpense) ExpenseFormDialog(
             expense = editingExpense,
@@ -373,6 +385,7 @@ private fun TripToolbar(
     view: TripView,
     onChange: (TripView) -> Unit,
     onAdd: () -> Unit,
+    onPaste: () -> Unit,
     scrollBehavior: FloatingToolbarScrollBehavior,
 ) {
     // A tonal, raised bar holds the Plan/Budget switch, so the list never shows
@@ -400,6 +413,16 @@ private fun TripToolbar(
         contentPadding = PaddingValues(4.dp),
         scrollBehavior = scrollBehavior,
     ) {
+        // Reading a pasted booking belongs to the plan only, so it folds away on Budget.
+        AnimatedVisibility(
+            visible = view == TripView.Plan,
+            enter = fadeIn() + expandHorizontally(),
+            exit = fadeOut() + shrinkHorizontally(),
+        ) {
+            IconButton(onClick = onPaste, Modifier.padding(end = 4.dp)) {
+                Icon(Icons.Outlined.ContentPaste, "Paste a booking")
+            }
+        }
         // Round on the outside, small corners where the segments meet, 2dp apart.
         // The chosen one morphs into a full pill in the secondary container with
         // a tick, the standard connected-group selection.
@@ -447,6 +470,7 @@ private fun TripDetailContent(
     isOwner: Boolean,
     onAddPlanItem: (LocalDate?) -> Unit,
     onOpenPlanItem: (PlanItem) -> Unit,
+    onImport: () -> Unit,
     onOpenExpense: (Expense) -> Unit,
 ) {
     // Failed entries never reached the server, so they stay out of every figure
@@ -539,6 +563,7 @@ private fun TripDetailContent(
                     onRetry = viewModel::refresh,
                     onAdd = onAddPlanItem,
                     onSelect = onOpenPlanItem,
+                    onImport = onImport,
                 )
                 return@LazyColumn
             }

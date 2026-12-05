@@ -13,6 +13,9 @@ import com.wayfare.app.core.CoverDto
 import com.wayfare.app.core.PlanItem
 import com.wayfare.app.core.PlanItemDto
 import com.wayfare.app.core.PlanItemWrite
+import com.wayfare.app.core.ReadBooking
+import com.wayfare.app.core.ReadBookingDto
+import com.wayfare.app.core.toReadBooking
 import com.wayfare.app.core.ProfileDto
 import com.wayfare.app.core.toDomain
 import com.wayfare.app.data.local.PlanItemEntity
@@ -44,6 +47,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
@@ -404,6 +408,34 @@ class WayfareRepository(
             setBody(buildJsonObject { put("tripId", tripId) })
         }
         if (!response.status.isSuccess()) error("Cover request failed: ${response.status.value}")
+    }
+
+    /**
+     * Reads a pasted booking into plan drafts for the traveller to review.
+     * Nothing is saved here; the review sheet adds what they keep.
+     */
+    suspend fun readBooking(tripId: String, text: String, today: LocalDate): ReadBooking {
+        val token = supabase.auth.currentSessionOrNull()?.accessToken ?: error("Sign in again to read bookings.")
+        val response = try {
+            http.post(BuildConfig.BOOKING_ENDPOINT) {
+                bearerAuth(token)
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject {
+                    put("tripId", tripId)
+                    put("text", text)
+                    put("today", today.toString())
+                })
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            error("Couldn't reach Wayfare. Check your connection and try again.")
+        }
+        val body = runCatching { json.decodeFromString<ReadBookingDto>(response.bodyAsText()) }.getOrNull()
+        if (response.status.value == 429) error("That's a lot of bookings at once. Wait a minute, then try again.")
+        if (!response.status.isSuccess() || body == null) {
+            error(body?.error ?: "Couldn't read that booking just now. Try again in a moment.")
+        }
+        return body.toReadBooking()
     }
 
     /** Show the developing state now rather than a poll interval from now. */

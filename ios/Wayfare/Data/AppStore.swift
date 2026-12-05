@@ -326,6 +326,32 @@ import WayfareCore
     }
   }
 
+  /// Reads a pasted booking (a confirmation email, an itinerary, notes) into plan
+  /// drafts for the traveller to review. Nothing is saved here; the review sheet
+  /// adds what they keep with `savePlanItem`.
+  public func readBooking(_ text: String, tripId: String, today: String = Day.today) async throws
+    -> ReadBooking
+  {
+    guard let url = configuration.booking else { throw StoreError.notConfigured }
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    // A long email takes the model a few seconds; past this it is not coming.
+    request.timeoutInterval = 60
+    request.httpBody = try JSONSerialization.data(
+      withJSONObject: ["tripId": tripId, "text": text, "today": today])
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    do {
+      let answer: ReadBookingResponse = try await send(request)
+      return answer.booking
+    } catch let failure as HTTPFailure where failure.status == 429 {
+      throw BookingFailure(
+        errorDescription: "That's a lot of bookings at once. Wait a minute, then try again.")
+    } catch is URLError {
+      throw BookingFailure(
+        errorDescription: "Couldn't reach Wayfare. Check your connection and try again.")
+    }
+  }
+
   /// Pick up stamps invalidated by edits, trips created on another device, and
   /// earlier failures (the server's claim spaces those retries an hour apart).
   private func requestMissingCovers(_ candidates: [Trip]) async {
@@ -569,17 +595,19 @@ import WayfareCore
 extension AppStore {
   static let inviteKey = "wayfare.pendingInvite", verifierKey = "wayfare.oauthVerifier"
   struct Configuration {
-    let url: URL?, key: String, cover: URL?, web: URL?
+    let url: URL?, key: String, cover: URL?, booking: URL?, web: URL?
     init(bundle: Bundle) {
       url = Self.httpsURL(bundle.object(forInfoDictionaryKey: "SUPABASE_URL") as? String)
       key = bundle.object(forInfoDictionaryKey: "SUPABASE_PUBLISHABLE_KEY") as? String ?? ""
       cover = Self.httpsURL(bundle.object(forInfoDictionaryKey: "COVER_ENDPOINT") as? String)
+      booking = Self.httpsURL(bundle.object(forInfoDictionaryKey: "BOOKING_ENDPOINT") as? String)
       web = Self.httpsURL(bundle.object(forInfoDictionaryKey: "WEB_URL") as? String)
     }
-    init(url: URL, key: String, cover: URL? = nil) {
+    init(url: URL, key: String, cover: URL? = nil, booking: URL? = nil) {
       self.url = url
       self.key = key
       self.cover = cover
+      self.booking = booking
       web = nil
     }
     static func httpsURL(_ value: String?) -> URL? {
@@ -891,8 +919,9 @@ extension AppStore {
   }()
   static func errorDetail(_ data: Data) -> String {
     let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    return object?["error_description"] as? String ?? object?["message"] as? String ?? String(
-      data: data, encoding: .utf8) ?? "Request failed"
+    // `error` last: Supabase Auth puts a code there, but Wayfare's own functions a sentence.
+    return object?["error_description"] as? String ?? object?["message"] as? String
+      ?? object?["error"] as? String ?? String(data: data, encoding: .utf8) ?? "Request failed"
   }
   func message(_ error: Error) -> String {
     (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -960,6 +989,10 @@ private struct HTTPFailure: LocalizedError {
   let status: Int
   let detail: String
   var errorDescription: String? { detail }
+}
+/// A failure reading a booking, worded for the traveller.
+private struct BookingFailure: LocalizedError {
+  let errorDescription: String?
 }
 private enum StoreError: LocalizedError {
   case notConfigured, notSignedIn, emptyResponse, accountChanged, oauthStart, oauthUnavailable,

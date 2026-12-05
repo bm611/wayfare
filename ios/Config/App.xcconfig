@@ -2,5 +2,6 @@
 SUPABASE_URL =
 SUPABASE_PUBLISHABLE_KEY =
 COVER_ENDPOINT = https:/$()/getwayfare.netlify.app/.netlify/functions/trip-cover-background
+BOOKING_ENDPOINT = https:/$()/getwayfare.netlify.app/api/read-booking
 WEB_URL = https:/$()/getwayfare.netlify.app
 #include? "Local.xcconfig"

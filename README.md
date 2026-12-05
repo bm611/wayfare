@@ -153,6 +153,16 @@ with `PlanTest.kt` mirroring `tests/unit/plan.mjs`. The plan is cached in Room
 (schema version 3) so the itinerary still opens offline; adding, editing and
 removing items needs a connection.
 
+Both phone apps read pasted bookings through the same `/api/read-booking`
+endpoint: a paste button in the trip page's toolbar (Plan view) and on an empty
+plan opens the same paste → review → add flow. The review helpers are ports of
+`src/lib/booking.ts` in `android/.../core/Booking.kt` and
+`ios/Sources/WayfareCore/Booking.swift`, tested by `BookingTest.kt` and
+`BookingTests.swift` against the web's fixtures. The endpoint defaults to the
+production site; point `BOOKING_ENDPOINT` (an environment variable or
+`android/local.properties` entry, or
+`Config/Local.xcconfig` on iOS) at a preview deploy to try a branch.
+
 Dates and times are **local wall-clock values with no time zone**, read exactly
 as a ticket prints them, so nothing moves when the phone changes zone mid-trip.
 
