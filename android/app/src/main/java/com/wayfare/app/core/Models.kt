@@ -5,6 +5,9 @@ import kotlinx.serialization.Serializable
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.LocalTime
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 
@@ -239,4 +242,95 @@ fun ExpenseInsert.asPending(now: String = OffsetDateTime.now(ZoneOffset.UTC).toS
     note = note,
     createdAt = now,
     syncState = SyncState.Pending,
+)
+
+/** A `plan_items` row as the server sends it. Times arrive as "07:40:00". */
+@Serializable
+data class PlanItemDto(
+    val id: String,
+    @SerialName("trip_id") val tripId: String,
+    @SerialName("created_by") val createdBy: String,
+    val kind: String,
+    val title: String,
+    @SerialName("start_date") val startDate: String? = null,
+    @SerialName("start_time") val startTime: String? = null,
+    @SerialName("end_date") val endDate: String? = null,
+    @SerialName("end_time") val endTime: String? = null,
+    val location: String? = null,
+    val confirmation: String? = null,
+    /** Any JSON object; only its string values are kept. */
+    val details: JsonObject? = null,
+    @SerialName("estimated_cost") val estimatedCost: Double? = null,
+    @SerialName("expense_id") val expenseId: String? = null,
+    val note: String? = null,
+    @SerialName("created_at") val createdAt: String,
+    @SerialName("updated_at") val updatedAt: String,
+)
+
+/**
+ * The fields the plan form writes, for both insert and update. Cost and the
+ * expense link belong to the budget-link phase and are left untouched here.
+ */
+@Serializable
+data class PlanItemWrite(
+    val kind: String,
+    val title: String,
+    @SerialName("start_date") val startDate: String?,
+    @SerialName("start_time") val startTime: String?,
+    @SerialName("end_date") val endDate: String?,
+    @SerialName("end_time") val endTime: String?,
+    val location: String?,
+    val confirmation: String?,
+    val details: Map<String, String>,
+    val note: String?,
+)
+
+@Serializable
+data class PlanItemInsert(
+    val id: String,
+    @SerialName("trip_id") val tripId: String,
+    @SerialName("created_by") val createdBy: String,
+    val kind: String,
+    val title: String,
+    @SerialName("start_date") val startDate: String?,
+    @SerialName("start_time") val startTime: String?,
+    @SerialName("end_date") val endDate: String?,
+    @SerialName("end_time") val endTime: String?,
+    val location: String?,
+    val confirmation: String?,
+    val details: Map<String, String>,
+    val note: String?,
+)
+
+fun PlanItemWrite.toInsert(id: String, tripId: String, createdBy: String) = PlanItemInsert(
+    id, tripId, createdBy, kind, title, startDate, startTime, endDate, endTime, location, confirmation, details, note,
+)
+
+/** "07:40:00" or "07:40" -> 07:40. Seconds are dropped: the plan reads to the minute. */
+fun parsePlanTime(value: String?): LocalTime? = value?.takeIf { it.length >= 5 }?.let {
+    runCatching { LocalTime.parse(it.substring(0, 5)) }.getOrNull()
+}
+
+fun JsonObject?.stringValues(): Map<String, String> = this.orEmpty().mapNotNull { (key, value) ->
+    (value as? JsonPrimitive)?.takeIf { it.isString }?.content?.let { key to it }
+}.toMap()
+
+fun PlanItemDto.toDomain() = PlanItem(
+    id = id,
+    tripId = tripId,
+    createdBy = createdBy,
+    kind = PlanKind.fromWire(kind),
+    title = title,
+    startDate = startDate?.let(LocalDate::parse),
+    startTime = parsePlanTime(startTime),
+    endDate = endDate?.let(LocalDate::parse),
+    endTime = parsePlanTime(endTime),
+    location = location,
+    confirmation = confirmation,
+    details = details.stringValues(),
+    estimatedCost = estimatedCost?.let(BigDecimal::valueOf),
+    expenseId = expenseId,
+    note = note,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
 )

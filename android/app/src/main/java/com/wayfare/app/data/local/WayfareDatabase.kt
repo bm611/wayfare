@@ -105,16 +105,38 @@ interface OutboxDao {
     suspend fun deleteAll(accountId: String)
 }
 
+@Dao
+interface PlanDao {
+    @Query("SELECT * FROM plan_items WHERE accountId = :accountId AND tripId = :tripId")
+    fun observeTrip(accountId: String, tripId: String): Flow<List<PlanItemEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(items: List<PlanItemEntity>)
+
+    @Query("DELETE FROM plan_items WHERE accountId = :accountId AND tripId = :tripId")
+    suspend fun deleteTrip(accountId: String, tripId: String)
+
+    @Query("DELETE FROM plan_items WHERE accountId = :accountId AND id = :itemId")
+    suspend fun delete(accountId: String, itemId: String)
+
+    @Query("DELETE FROM plan_items WHERE accountId = :accountId")
+    suspend fun deleteAll(accountId: String)
+}
+
 @DeleteColumn(tableName = "trips", columnName = "coverPath")
 class StampMigration : AutoMigrationSpec
 
 @Database(
-    entities = [TripEntity::class, ExpenseEntity::class, MemberEntity::class, OutboxEntity::class],
-    version = 2,
+    entities = [
+        TripEntity::class, ExpenseEntity::class, MemberEntity::class, OutboxEntity::class, PlanItemEntity::class,
+    ],
+    version = 3,
     exportSchema = true,
     autoMigrations = [
         // Trip covers became passport stamps: the image path gave way to the drawing.
         AutoMigration(from = 1, to = 2, spec = StampMigration::class),
+        // The day-by-day trip plan: a new table, nothing else changes.
+        AutoMigration(from = 2, to = 3),
     ],
 )
 abstract class WayfareDatabase : RoomDatabase() {
@@ -122,4 +144,5 @@ abstract class WayfareDatabase : RoomDatabase() {
     abstract fun expenses(): ExpenseDao
     abstract fun members(): MemberDao
     abstract fun outbox(): OutboxDao
+    abstract fun plan(): PlanDao
 }

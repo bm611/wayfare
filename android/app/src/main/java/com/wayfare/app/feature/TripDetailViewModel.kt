@@ -6,6 +6,11 @@ import com.wayfare.app.AppContainer
 import com.wayfare.app.core.Category
 import com.wayfare.app.core.Expense
 import com.wayfare.app.core.ExpenseDraft
+import com.wayfare.app.core.PlanDraft
+import com.wayfare.app.core.PlanItem
+import com.wayfare.app.core.TripPhase
+import com.wayfare.app.core.toWrite
+import com.wayfare.app.core.tripPhase
 import com.wayfare.app.core.Trip
 import com.wayfare.app.core.TripDraft
 import com.wayfare.app.core.TripMember
@@ -15,9 +20,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** The trip page's two halves: what is planned, and what it cost. */
+enum class TripView { Plan, Budget }
+
 data class TripDetailUiState(
     val trip: Trip? = null,
     val expenses: List<Expense> = emptyList(),
+    val planItems: List<PlanItem> = emptyList(),
+    /** True until the plan has come from disk; a trip with nothing planned then shows its empty state. */
+    val planLoading: Boolean = true,
+    val planError: String? = null,
+    /** Null until chosen: the page then opens on [defaultView]. */
+    val chosenView: TripView? = null,
     val members: List<TripMember> = emptyList(),
     val loading: Boolean = true,
     /** Only ever true for a refresh the traveller asked for, so the spinner answers a gesture. */
@@ -27,6 +41,10 @@ data class TripDetailUiState(
     val category: Category? = null,
     val payerId: String? = null,
 ) {
+    /** Before and during a trip the plan is what you need; afterwards, what it cost. */
+    val view: TripView get() = chosenView
+        ?: if (trip != null && tripPhase(trip) == TripPhase.Past) TripView.Budget else TripView.Plan
+
     val filteredExpenses: List<Expense> get() = expenses.filter { expense ->
         (query.isBlank() || expense.title.contains(query, true) || expense.note?.contains(query, true) == true) &&
             (category == null || expense.category == category) &&
@@ -57,6 +75,11 @@ class TripDetailViewModel(
             }
         }
         viewModelScope.launch {
+            repository.observePlan(accountId, tripId).collect {
+                _state.value = _state.value.copy(planItems = it, planLoading = false)
+            }
+        }
+        viewModelScope.launch {
             repository.observeMembers(accountId, tripId).collect {
                 _state.value = _state.value.copy(members = it)
             }
@@ -71,9 +94,18 @@ class TripDetailViewModel(
         // Foreground and manual refresh share one in-flight request.
         if (refreshJob?.isActive == true) return
         refreshJob = viewModelScope.launch {
-            _state.value = _state.value.copy(refreshing = !silent, error = null)
-            runCatching { repository.refreshTrip(tripId) }
-                .onFailure { _state.value = _state.value.copy(error = it.message) }
+            _state.value = _state.value.copy(refreshing = !silent, error = null, planError = null)
+            // The ledger and the plan load side by side, and either can fail alone.
+            val ledger = launch {
+                runCatching { repository.refreshTrip(tripId) }
+                    .onFailure { _state.value = _state.value.copy(error = it.message) }
+            }
+            val plan = launch {
+                runCatching { repository.refreshPlan(tripId) }
+                    .onFailure { _state.value = _state.value.copy(planError = it.message ?: "Could not load the plan.") }
+            }
+            ledger.join()
+            plan.join()
             _state.value = _state.value.copy(refreshing = false, loading = false)
         }
     }
@@ -88,6 +120,7 @@ class TripDetailViewModel(
         sync(silent = true)
     }
 
+    fun setView(value: TripView) { _state.value = _state.value.copy(chosenView = value) }
     fun setQuery(value: String) { _state.value = _state.value.copy(query = value) }
     fun setCategory(value: Category?) { _state.value = _state.value.copy(category = value) }
     fun setPayer(value: String?) { _state.value = _state.value.copy(payerId = value) }
@@ -99,6 +132,9 @@ class TripDetailViewModel(
     suspend fun deleteExpense(id: String) = runCatching { repository.deleteExpense(id) }
     suspend fun retryExpense(id: String) = runCatching { repository.retryExpense(id) }
     suspend fun discardExpense(id: String) = runCatching { repository.discardExpense(id) }
+    suspend fun createPlanItem(draft: PlanDraft) = runCatching { repository.createPlanItem(tripId, draft.toWrite()) }
+    suspend fun updatePlanItem(id: String, draft: PlanDraft) = runCatching { repository.updatePlanItem(id, draft.toWrite()) }
+    suspend fun deletePlanItem(id: String) = runCatching { repository.deletePlanItem(id) }
     suspend fun removeMember(userId: String) = runCatching { repository.removeMember(tripId, userId) }
     suspend fun leaveTrip() = runCatching { repository.leaveTrip(tripId) }
 
