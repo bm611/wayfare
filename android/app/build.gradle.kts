@@ -115,7 +115,13 @@ ksp {
 
 kotlin {
     jvmToolchain(17)
-    compilerOptions.freeCompilerArgs.add("-Xannotation-default-target=param-property")
+    compilerOptions.freeCompilerArgs.addAll(
+        "-Xannotation-default-target=param-property",
+        // Material 3 Expressive (shapes, loading indicators, button groups, flexible
+        // app bars, floating toolbars) is still behind these in material3 1.5.
+        "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
+        "-opt-in=androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
+    )
 }
 
 dependencies {

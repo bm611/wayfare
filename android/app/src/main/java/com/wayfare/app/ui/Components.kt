@@ -1,386 +1,100 @@
 package com.wayfare.app.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.material.icons.outlined.Place
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.DirectionsTransit
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FlightTakeoff
 import androidx.compose.material.icons.outlined.Hotel
-import androidx.compose.material.icons.outlined.Restaurant
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoCamera
-import androidx.compose.material.icons.outlined.DirectionsTransit
+import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.ShoppingBag
-import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SyncProblem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.RoundedPolygon
 import com.wayfare.app.R
 import com.wayfare.app.core.Category
-import com.wayfare.app.core.amountText
 import com.wayfare.app.core.SyncState
 import com.wayfare.app.core.Trip
 import com.wayfare.app.core.TripPhase
 import com.wayfare.app.core.TripSummary
-import com.wayfare.app.core.dateRange
+import com.wayfare.app.core.amountText
 import com.wayfare.app.core.symbolFor
 import com.wayfare.app.core.tripPhase
 import java.math.BigDecimal
 import java.math.RoundingMode
-import kotlin.math.roundToInt
+
+/* ------------------------------------------------------------------ shapes */
 
 /**
- * The system's signature three-layer lift: one tight shadow that reads as a
- * hairline and one wider, softer one under it. Reserved for panels and sheets
- * that float above the canvas — never for listing cards.
+ * Each category's glyph sits in its own Material shape, so a ledger or a day
+ * plan can be read by silhouette before a single label is.
  */
-fun Modifier.panelElevation(shape: Shape): Modifier = this
-    .shadow(8.dp, shape, ambientColor = Color.Black.copy(alpha = .10f), spotColor = Color.Black.copy(alpha = .10f))
-    .shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = .04f), spotColor = Color.Black.copy(alpha = .04f))
-
-@Composable
-fun Brand(modifier: Modifier = Modifier, showWordmark: Boolean = true) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Outlined.FlightTakeoff, null, Modifier.size(28.dp), tint = AccentInk)
-        if (showWordmark) {
-            Text(
-                "wayfare",
-                modifier = Modifier.padding(start = 8.dp),
-                color = AccentInk,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.6).sp,
-            )
-        }
-    }
-}
-
-/**
- * The accent CTA. One per surface: the moment the whole grayscale palette exists
- * to set up. Pressing scales to 0.98 rather than tinting or lifting.
- */
-@Composable
-fun PrimaryButton(
-    text: String,
-    modifier: Modifier = Modifier,
-    busy: Boolean = false,
-    enabled: Boolean = true,
-    icon: ImageVector? = null,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val press = pressFeedback(interactionSource)
-    Button(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp).then(press),
-        interactionSource = interactionSource,
-        enabled = enabled && !busy,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Accent,
-            contentColor = OnAccent,
-            disabledContainerColor = SoftCloud,
-            disabledContentColor = Stone,
-        ),
-        shape = RoundedCornerShape(8.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 12.dp),
-        elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp, pressedElevation = 0.dp),
-    ) {
-        if (busy) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = OnAccent)
-        } else {
-            icon?.let {
-                Icon(it, null, Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-            }
-            Text(text, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-/** White, hairline-bordered, ink label. Every action that is not the one CTA. */
-@Composable
-fun SecondaryButton(
-    text: String,
-    modifier: Modifier = Modifier,
-    pill: Boolean = false,
-    busy: Boolean = false,
-    leading: (@Composable () -> Unit)? = null,
-    icon: ImageVector? = null,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val press = pressFeedback(interactionSource)
-    OutlinedButton(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 48.dp).then(press),
-        interactionSource = interactionSource,
-        enabled = !busy,
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = CanvasWhite, contentColor = Ink,
-            disabledContainerColor = CanvasWhite, disabledContentColor = Mute),
-        border = BorderStroke(1.dp, Hairline),
-        shape = RoundedCornerShape(if (pill) 20.dp else 8.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (leading != null) 24.dp else 16.dp, vertical = 12.dp),
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Ash)
-        else {
-            leading?.invoke()
-            icon?.let {
-                Icon(it, null, Modifier.size(18.dp))
-                Spacer(Modifier.size(8.dp))
-            }
-            Text(text, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-}
-
-/**
- * Google requires its mark on a neutral surface, which is also exactly what a
- * secondary action looks like here — so it reuses the outlined treatment.
- */
-@Composable
-fun GoogleButton(modifier: Modifier = Modifier, busy: Boolean = false, onClick: () -> Unit) {
-    SecondaryButton("Continue with Google", modifier = modifier, busy = busy, onClick = onClick,
-        leading = {
-            Image(painterResource(R.drawable.ic_google), null, Modifier.size(18.dp))
-            Spacer(Modifier.size(10.dp))
-        },
-    )
-}
-
-/**
- * The circular icon button that recurs throughout the system — back, share,
- * options, carousel controls. Always 50%, never any other geometry.
- */
-@Composable
-fun CircleIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    modifier: Modifier = Modifier,
-    onPhotograph: Boolean = false,
-    active: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val press = pressFeedback(interactionSource)
-    Box(
-        modifier
-            .size(48.dp)
-            .then(press)
-            .clip(CircleShape)
-            // On photography a 4dp white ring separates the button from whatever
-            // colour happens to sit behind it. A toggle that is on takes an Ink
-            // ring, the same switch to Ink a focused field makes.
-            .background(if (active || onPhotograph) CanvasWhite else SoftCloud)
-            .then(
-                when {
-                    active -> Modifier.border(1.5.dp, Ink, CircleShape)
-                    onPhotograph -> Modifier.border(1.dp, Hairline, CircleShape)
-                    else -> Modifier
-                },
-            )
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription, Modifier.size(18.dp), tint = Ink)
-    }
-}
-
-@Composable
-fun Notice(message: String, error: Boolean = false, modifier: Modifier = Modifier) {
-    Text(
-        message,
-        modifier = modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (error) CanvasWhite else SoftCloud)
-            .then(if (error) Modifier.border(1.dp, ErrorRed, RoundedCornerShape(8.dp)) else Modifier)
-            .padding(14.dp),
-        color = if (error) ErrorRed else Ash,
-        style = MaterialTheme.typography.bodyMedium,
-    )
-}
-
-/**
- * A trip card led by its passport stamp. The stamp names the place, so the card
- * names the trip, when it runs, and what it has cost so far.
- */
-@Composable
-fun ListingCard(
-    summary: TripSummary,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val trip = summary.trip
-    val shape = RoundedCornerShape(28.dp)
-    Row(
-        modifier.fillMaxWidth()
-            .shadow(4.dp, shape)
-            .clip(shape).background(CanvasWhite)
-            // The shadow vanishes on the dark canvas; the hairline keeps the edge.
-            .border(1.dp, Hairline, shape)
-            .clickable(onClickLabel = "Open trip", onClick = onClick)
-            .padding(start = 16.dp, end = 20.dp, top = 20.dp, bottom = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Stamp(trip)
-        Column(Modifier.padding(start = 20.dp).weight(1f)) {
-            // Past and undated trips sit under a section title that already
-            // says so; only a countdown earns the pill.
-            val counting = when (tripPhase(trip)) {
-                is TripPhase.Active, is TripPhase.Upcoming -> true
-                else -> false
-            }
-            if (counting) Text(
-                phaseLabel(trip), color = Ink, style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.padding(bottom = 12.dp).clip(RoundedCornerShape(12.dp))
-                    .background(SoftCloud).padding(horizontal = 10.dp, vertical = 6.dp),
-            )
-            Text(
-                trip.name, color = Ink, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleLarge,
-            )
-            // An undated trip's section and stamp already say so; don't say it a third time.
-            if (trip.startDate != null || trip.endDate != null) Text(
-                dateRange(trip.startDate, trip.endDate),
-                Modifier.padding(top = 4.dp), color = Ash, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
-            )
-            // Spend against budget with a rail when there is both, otherwise
-            // whichever one number there is.
-            if (trip.budget.signum() > 0 && summary.spent.signum() > 0) {
-                val ash = Ash
-                Text(
-                    buildAnnotatedString {
-                        append(moneyShort(summary.spent, trip.currency))
-                        withStyle(SpanStyle(color = ash)) { append(" of ${moneyShort(trip.budget, trip.currency)}") }
-                    },
-                    Modifier.padding(top = 14.dp, bottom = 8.dp), color = Ink, maxLines = 1,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                BudgetMeter(summary.spent, trip.budget)
-            } else {
-                Text(
-                    spendText(summary), Modifier.padding(top = 14.dp),
-                    color = if (summary.spent.signum() > 0) Ink else Ash, maxLines = 1,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
-    }
-}
-
-/** A finished trip as a bare stamp on the passport page, its total underneath. */
-@Composable
-fun StampTile(
-    summary: TripSummary,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val trip = summary.trip
-    Column(
-        modifier.clip(RoundedCornerShape(20.dp))
-            .clickable(onClickLabel = "Open trip", onClick = onClick)
-            .padding(vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Stamp(trip)
-        Text(
-            trip.name, Modifier.padding(top = 12.dp), color = Ink, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium,
-        )
-        Text(
-            if (summary.spent.signum() > 0) moneyShort(summary.spent, trip.currency) else "No expenses",
-            Modifier.padding(top = 2.dp), color = Ash, style = MaterialTheme.typography.bodySmall,
-        )
-    }
-}
-
-/** Whole units for glanceable totals ("€1,600"); cents belong on the trip itself. */
-fun moneyShort(value: BigDecimal, currency: String = "EUR"): String =
-    symbolFor(currency) + amountText(value, cents = false)
-
-private fun spendText(summary: TripSummary): String {
-    val trip = summary.trip
-    return when {
-        summary.spent.signum() > 0 && trip.budget.signum() > 0 ->
-            "${moneyShort(summary.spent, trip.currency)} of ${moneyShort(trip.budget, trip.currency)}"
-        summary.spent.signum() > 0 -> "${moneyShort(summary.spent, trip.currency)} spent"
-        trip.budget.signum() > 0 -> "${moneyShort(trip.budget, trip.currency)} budget"
-        else -> "No expenses yet"
-    }
-}
-
-/** One small fact beside a glyph, kept on one line. */
-@Composable
-fun MetaLabel(icon: ImageVector, text: String, modifier: Modifier = Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, Modifier.size(14.dp), tint = Ash)
-        Text(
-            text,
-            Modifier.padding(start = 6.dp),
-            color = Ash,
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+fun categoryShape(category: Category): RoundedPolygon = when (category) {
+    Category.Flights -> MaterialShapes.Cookie7Sided
+    Category.Stays -> MaterialShapes.Arch
+    Category.Food -> MaterialShapes.Clover4Leaf
+    Category.Activities -> MaterialShapes.Sunny
+    Category.Transport -> MaterialShapes.Pill
+    Category.Shopping -> MaterialShapes.Gem
+    Category.Other -> MaterialShapes.Cookie4Sided
 }
 
 fun categoryIcon(category: Category): ImageVector = when (category) {
@@ -393,65 +107,366 @@ fun categoryIcon(category: Category): ImageVector = when (category) {
     Category.Other -> Icons.AutoMirrored.Outlined.ReceiptLong
 }
 
-/** A compact budget rail with an optional percentage readout on detail views. */
+/**
+ * A glyph inside a Material shape. [rotation] turns the shape but never the
+ * glyph, so a slowly spinning cookie still has an upright icon in it.
+ */
 @Composable
-fun BudgetMeter(
-    spent: BigDecimal,
-    budget: BigDecimal,
+fun ShapedIcon(
+    icon: ImageVector,
+    shape: RoundedPolygon,
     modifier: Modifier = Modifier,
-    trackColor: Color = SoftCloud,
-    progressColor: Color = AccentInk,
-    showLabel: Boolean = false,
+    size: Dp = 40.dp,
+    iconSize: Dp = 20.dp,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+    contentDescription: String? = null,
+    rotation: () -> Float = { 0f },
 ) {
-    val rawRatio = if (budget.signum() <= 0) 0f
-    else spent.divide(budget, 4, RoundingMode.HALF_UP).toFloat().coerceAtLeast(0f)
-    val ratio = rawRatio.coerceAtMost(1f)
-    val percentage = (rawRatio * 100).roundToInt()
-    val animatedRatio by animateFloatAsState(ratio, tween(450), label = "Budget progress")
-    Column(modifier.fillMaxWidth()) {
-        if (showLabel) {
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-                Text("Budget used", Modifier.weight(1f), color = Ash, style = MaterialTheme.typography.bodySmall)
-                Text("$percentage%", color = Ash, style = MaterialTheme.typography.labelMedium)
-            }
-        }
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.fillMaxWidth().height(4.dp)
-                .semantics { progressBarRangeInfo = ProgressBarRangeInfo(ratio, 0f..1f) }
-                .clip(CircleShape).background(trackColor),
-        ) {
-            if (animatedRatio > 0f) {
-                Box(
-                    Modifier.fillMaxHeight().fillMaxWidth(animatedRatio)
-                        .clip(CircleShape).background(if (rawRatio > 1f) ErrorRed else progressColor),
-                )
-            }
+            Modifier.size(size)
+                .graphicsLayer { rotationZ = rotation() }
+                .clip(shape.toShape())
+                .background(containerColor),
+        )
+        Icon(icon, contentDescription, Modifier.size(iconSize), tint = contentColor)
+    }
+}
+
+/** A slow, endless turn for a shape that marks something live. Still when motion is reduced. */
+@Composable
+fun rememberSpin(periodMillis: Int = 12_000): () -> Float {
+    if (reducedMotion()) return { 0f }
+    val angle = rememberInfiniteTransition(label = "spin").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(periodMillis, easing = LinearEasing)), label = "angle",
+    )
+    return { angle.value }
+}
+
+/* ------------------------------------------------------------------ brand */
+
+/** The plane in a seven-sided cookie: the app's mark wherever there is room for one. */
+@Composable
+fun BrandMark(modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    ShapedIcon(
+        Icons.Outlined.FlightTakeoff, MaterialShapes.Cookie9Sided, modifier,
+        size = size, iconSize = size * 0.5f,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    )
+}
+
+@Composable
+fun Brand(modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        BrandMark()
+        Text(
+            "wayfare",
+            Modifier.padding(start = 12.dp),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.titleLargeEmphasized,
+        )
+    }
+}
+
+/* ------------------------------------------------------------------ buttons */
+
+/**
+ * The one filled action on a surface. Its corners squeeze when pressed — the
+ * expressive shape morph — and a busy state swaps the label for the
+ * shape-shifting loading indicator.
+ */
+@Composable
+fun PrimaryButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    busy: Boolean = false,
+    enabled: Boolean = true,
+    icon: ImageVector? = null,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = 56.dp),
+        enabled = enabled && !busy,
+        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
+    ) {
+        ButtonContent(text, icon, busy)
+    }
+}
+
+/** A tonal action: important, but not the screen's one call to action. */
+@Composable
+fun SecondaryButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    busy: Boolean = false,
+    icon: ImageVector? = null,
+    onClick: () -> Unit,
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = 48.dp),
+        enabled = !busy,
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+    ) {
+        ButtonContent(text, icon, busy)
+    }
+}
+
+/** Outlined in the error colour: removing something, never the default path. */
+@Composable
+fun DestructiveButton(text: String, modifier: Modifier = Modifier, icon: ImageVector? = null, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = 48.dp),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = .5f)),
+    ) {
+        ButtonContent(text, icon, false)
+    }
+}
+
+/** Google requires its mark on a neutral surface: an outlined button does exactly that. */
+@Composable
+fun GoogleButton(modifier: Modifier = Modifier, busy: Boolean = false, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = 56.dp),
+        enabled = !busy,
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+    ) {
+        if (busy) {
+            LoadingIndicator(Modifier.size(28.dp))
+        } else {
+            Image(painterResource(R.drawable.ic_google), null, Modifier.size(20.dp))
+            Spacer(Modifier.size(12.dp))
+            Text("Continue with Google", style = MaterialTheme.typography.titleSmall)
         }
     }
 }
 
 @Composable
-fun SyncBadge(state: SyncState) {
-    if (state == SyncState.Synced) return
+private fun ButtonContent(text: String, icon: ImageVector?, busy: Boolean) {
+    if (busy) {
+        LoadingIndicator(Modifier.size(28.dp), color = LocalContentColor.current)
+    } else {
+        icon?.let {
+            Icon(it, null, Modifier.size(20.dp))
+            Spacer(Modifier.size(8.dp))
+        }
+        Text(text, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+/** A light spring scale on press for large tappable cards. */
+@Composable
+fun Modifier.pressScale(interactionSource: MutableInteractionSource): Modifier {
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed && !reducedMotion()) .97f else 1f,
+        MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "press",
+    )
+    return graphicsLayer { scaleX = scale; scaleY = scale }
+}
+
+/* ------------------------------------------------------------------ feedback */
+
+@Composable
+fun Notice(message: String, error: Boolean = false, modifier: Modifier = Modifier) {
+    val container = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer
+    val content = if (error) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
     Row(
-        Modifier.clip(RoundedCornerShape(14.dp)).background(SoftCloud)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+        modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(container)
+            .semantics { if (error) liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Sync, null, Modifier.size(11.dp), tint = if (state == SyncState.Failed) ErrorRed else Ash)
+        Icon(if (error) Icons.Outlined.ErrorOutline else Icons.Outlined.Info, null, Modifier.size(20.dp), tint = content)
+        Text(message, Modifier.padding(start = 12.dp), color = content, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** A sync state worth mentioning: synced entries say nothing. */
+@Composable
+fun SyncBadge(state: SyncState) {
+    if (state == SyncState.Synced) return
+    val failed = state == SyncState.Failed
+    Row(
+        Modifier.padding(top = 4.dp).clip(CircleShape)
+            .background(if (failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val tint = if (failed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        Icon(if (failed) Icons.Outlined.SyncProblem else Icons.Outlined.Sync, null, Modifier.size(12.dp), tint = tint)
         Text(
-            if (state == SyncState.Pending) "Pending" else "Failed",
+            if (failed) "Failed" else "Pending",
             Modifier.padding(start = 4.dp),
-            color = if (state == SyncState.Failed) ErrorRed else Ash,
+            color = tint,
             style = MaterialTheme.typography.labelSmall,
         )
     }
 }
 
+/** A centred expressive loading indicator, announced as [label]. */
 @Composable
-fun HairlineDivider(modifier: Modifier = Modifier) {
-    Spacer(modifier.fillMaxWidth().height(1.dp).background(Hairline))
+fun LoadingState(label: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier.fillMaxWidth().padding(vertical = 64.dp).clearAndSetSemantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        ContainedLoadingIndicator(Modifier.size(72.dp))
+    }
 }
+
+/**
+ * A big glyph in a slowly turning shape, a line of title and a line of help,
+ * then whatever actions the empty screen offers.
+ */
+@Composable
+fun EmptyState(
+    icon: ImageVector,
+    shape: RoundedPolygon,
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    actions: (@Composable ColumnScope.() -> Unit)? = null,
+) {
+    val spin = rememberSpin(24_000)
+    Column(
+        modifier.fillMaxWidth()
+            .clip(MaterialTheme.shapes.extraLarge)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(horizontal = 24.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ShapedIcon(
+            icon, shape, size = 96.dp, iconSize = 40.dp,
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            rotation = spin,
+        )
+        Text(
+            title, Modifier.padding(top = 20.dp),
+            style = MaterialTheme.typography.titleLargeEmphasized,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            body, Modifier.padding(top = 6.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        if (actions != null) Column(
+            Modifier.padding(top = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = actions,
+        )
+    }
+}
+
+/* ------------------------------------------------------------------ text */
+
+/** A section title with an optional count pill and a trailing action. */
+@Composable
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    count: Int? = null,
+    action: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleLargeEmphasized,
+        )
+        if (count != null) Box(
+            Modifier.padding(start = 10.dp).sizeIn(minWidth = 28.dp, minHeight = 28.dp)
+                .clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                count.toString(),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                style = MaterialTheme.typography.labelLargeEmphasized,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        action?.invoke()
+    }
+}
+
+/** Small capitals above a title: "UNDER WAY", "IN 12 DAYS". */
+@Composable
+fun Overline(text: String, modifier: Modifier = Modifier, color: Color = LocalContentColor.current) {
+    Text(
+        text.uppercase(), modifier, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.labelMediumEmphasized.copy(letterSpacing = MaterialTheme.typography.labelMedium.letterSpacing * 3),
+    )
+}
+
+/* ------------------------------------------------------------------ money */
+
+/** Whole units for glanceable totals ("€1,600"); cents belong on the trip itself. */
+fun moneyShort(value: BigDecimal, currency: String = "EUR"): String =
+    symbolFor(currency) + amountText(value, cents = false)
+
+fun spendText(summary: TripSummary): String {
+    val trip = summary.trip
+    return when {
+        summary.spent.signum() > 0 && trip.budget.signum() > 0 ->
+            "${moneyShort(summary.spent, trip.currency)} of ${moneyShort(trip.budget, trip.currency)}"
+        summary.spent.signum() > 0 -> "${moneyShort(summary.spent, trip.currency)} spent"
+        trip.budget.signum() > 0 -> "${moneyShort(trip.budget, trip.currency)} budget"
+        else -> "No expenses yet"
+    }
+}
+
+/** Share of [budget] spent, 0 when there is no budget. May exceed 1. */
+fun budgetRatio(spent: BigDecimal, budget: BigDecimal): Float =
+    if (budget.signum() <= 0) 0f
+    else spent.divide(budget, 4, RoundingMode.HALF_UP).toFloat().coerceAtLeast(0f)
+
+/**
+ * Spend against budget as a wavy line: the wave runs while there is budget
+ * left and flattens as it fills. Over budget it turns the error colour.
+ */
+@Composable
+fun BudgetMeter(
+    spent: BigDecimal,
+    budget: BigDecimal,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+) {
+    val raw = budgetRatio(spent, budget)
+    val ratio by animateFloatAsState(
+        raw.coerceAtMost(1f), MaterialTheme.motionScheme.slowEffectsSpec(), label = "budget",
+    )
+    LinearWavyProgressIndicator(
+        progress = { ratio.coerceIn(0f, 1f) },
+        modifier = modifier.fillMaxWidth(),
+        color = if (raw > 1f) MaterialTheme.colorScheme.error else color,
+        trackColor = trackColor,
+    )
+}
+
+/* ------------------------------------------------------------------ phase */
 
 fun phaseLabel(trip: Trip): String = when (val phase = tripPhase(trip)) {
     is TripPhase.Active -> "Day ${phase.day} of ${phase.total}"
@@ -460,60 +475,14 @@ fun phaseLabel(trip: Trip): String = when (val phase = tripPhase(trip)) {
     TripPhase.Undated -> "Dates open"
 }
 
+/**
+ * Segmented rows need a fill to read as one rounded group against the page;
+ * the default matches the surface, so give them the container colour.
+ */
 @Composable
-fun TripIdentity(trip: Trip, showPhase: Boolean = false) {
-    val destination = trip.destination?.trim().orEmpty()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-            if (destination.isNotEmpty()) Icon(Icons.Outlined.Place, null, Modifier.padding(top = 4.dp).size(18.dp), tint = Ash)
-            Text(destination.ifEmpty { trip.name }, style = MaterialTheme.typography.headlineSmall)
-        }
-        if (destination.isNotEmpty() && !destination.equals(trip.name.trim(), ignoreCase = true)) {
-            Text(trip.name, color = Ash, style = MaterialTheme.typography.bodyMedium)
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            MetaLabel(Icons.Outlined.CalendarMonth, dateRange(trip.startDate, trip.endDate))
-            if (showPhase && tripPhase(trip) != TripPhase.Undated) {
-                Text(phaseLabel(trip), color = Ash, style = MaterialTheme.typography.labelMedium)
-            }
-        }
-    }
-}
+fun segmentColors(container: Color = MaterialTheme.colorScheme.surfaceContainer) =
+    androidx.compose.material3.ListItemDefaults.colors(containerColor = container)
 
+/** One remembered interaction source per card, for its press scale. */
 @Composable
-fun TripLoadingSkeleton(modifier: Modifier = Modifier, showCover: Boolean = true) {
-    if (showCover) {
-        Column(
-            modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(SoftCloud)
-                .clearAndSetSemantics { contentDescription = "Loading trips" }.padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // The shape of a stamp card: the stamp, then the trip's name and dates.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.size(104.dp, 128.dp).clip(RoundedCornerShape(18.dp)).background(Hairline))
-                Column(Modifier.padding(start = 20.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Spacer(Modifier.fillMaxWidth(.4f).height(20.dp).clip(RoundedCornerShape(10.dp)).background(Hairline))
-                    Spacer(Modifier.fillMaxWidth(.85f).height(24.dp).clip(RoundedCornerShape(4.dp)).background(Hairline))
-                    Spacer(Modifier.fillMaxWidth(.6f).height(16.dp).clip(RoundedCornerShape(4.dp)).background(Hairline))
-                }
-            }
-        }
-        return
-    }
-    Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = if (showCover) "Loading trips" else "Loading trip details" }, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Spacer(Modifier.fillMaxWidth(.65f).height(24.dp).clip(RoundedCornerShape(4.dp)).background(SoftCloud))
-        Spacer(Modifier.fillMaxWidth(.45f).height(16.dp).clip(RoundedCornerShape(4.dp)).background(SoftCloud))
-        Spacer(Modifier.fillMaxWidth().height(if (showCover) 4.dp else 180.dp).clip(RoundedCornerShape(14.dp)).background(SoftCloud))
-    }
-}
-
-/** Shared feedback retains each button's own interaction source and semantics. */
-@Composable
-private fun pressFeedback(interactionSource: MutableInteractionSource): Modifier {
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        if (pressed && android.animation.ValueAnimator.areAnimatorsEnabled()) .98f else 1f,
-        spring(stiffness = 600f), label = "Button press",
-    )
-    return Modifier.graphicsLayer { scaleX = scale; scaleY = scale }
-}
+fun rememberInteraction() = remember { MutableInteractionSource() }

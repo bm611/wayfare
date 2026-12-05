@@ -1,56 +1,53 @@
 package com.wayfare.app.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.PersonRemove
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LargeFlexibleTopAppBar
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.MediumExtendedFloatingActionButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,12 +57,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wayfare.app.AppContainer
 import com.wayfare.app.core.TripPhase
+import com.wayfare.app.core.TripSummary
+import com.wayfare.app.core.dateRange
 import com.wayfare.app.core.tripPhase
 import com.wayfare.app.feature.TripsViewModel
 import kotlinx.coroutines.launch
@@ -94,143 +94,136 @@ fun TripsScreen(
 
     OnResume(viewModel::onResume)
 
-    Scaffold(containerColor = CanvasWhite) { insets ->
+    val active = state.trips.filter { tripPhase(it.trip) is TripPhase.Active }
+    val upcoming = state.trips.filter { tripPhase(it.trip) is TripPhase.Upcoming }
+    val undated = state.trips.filter { tripPhase(it.trip) is TripPhase.Undated }
+    val past = state.trips.filter { tripPhase(it.trip) is TripPhase.Past }
+
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val listState = rememberLazyListState()
+    // The FAB says "New trip" at the top of the list and tucks into a bare plus
+    // once the list is being read.
+    val fabExpanded by remember { derivedStateOf { !listState.canScrollBackward } }
+    val empty = !state.loading && state.trips.isEmpty()
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.surface,
+        topBar = {
+            LargeFlexibleTopAppBar(
+                title = { Text("Your trips", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                subtitle = { Text(tripsSubtitle(active.size, upcoming.size + undated.size, past.size), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { BrandMark(Modifier.padding(start = 12.dp, end = 4.dp)) },
+                actions = {
+                    FilledTonalIconButton(
+                        onClick = { showJoin = true },
+                        shape = MaterialShapes.Cookie7Sided.toShape(),
+                    ) { Icon(Icons.Outlined.ConfirmationNumber, "Join a trip") }
+                    Box(Modifier.padding(end = 8.dp)) {
+                        FilledTonalIconButton(
+                            onClick = { showMenu = true },
+                            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        ) { Icon(Icons.Outlined.Person, "Account") }
+                        AccountMenu(
+                            expanded = showMenu,
+                            onDismiss = { showMenu = false },
+                            onRefresh = viewModel::refresh,
+                            onSignOut = onSignOut,
+                            onDeleteAccount = { showDeleteAccount = true },
+                        )
+                    }
+                },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+            )
+        },
+        floatingActionButton = {
+            if (!state.loading && !empty) MediumExtendedFloatingActionButton(
+                text = { Text("New trip") },
+                icon = { Icon(Icons.Outlined.Add, null) },
+                onClick = { showTripForm = true },
+                expanded = fabExpanded,
+            )
+        },
+    ) { insets ->
+        val pullState = rememberPullToRefreshState()
         PullToRefreshBox(
             isRefreshing = state.refreshing,
             onRefresh = viewModel::refresh,
-            modifier = Modifier.fillMaxSize().padding(insets),
+            modifier = Modifier.fillMaxSize().padding(top = insets.calculateTopPadding()),
+            state = pullState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullState,
+                    isRefreshing = state.refreshing,
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
+            },
         ) {
             LazyColumn(
                 Modifier.fillMaxSize(),
-                // Photographs read as distinct objects only if the canvas between
-                // them is wide enough to be read as canvas.
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+                state = listState,
+                // Clear of the FAB (a 80dp medium FAB plus its margin) and the gesture bar.
+                contentPadding = PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 8.dp,
+                    bottom = insets.calculateBottomPadding() + 112.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Top nav: the wordmark, then join and account as circular controls.
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Brand(Modifier.weight(1f))
-                        CircleIconButton(Icons.Outlined.ConfirmationNumber, "Join a trip") { showJoin = true }
-                        Spacer(Modifier.size(8.dp))
-                        Box {
-                            CircleIconButton(Icons.Outlined.Person, "Account") { showMenu = true }
-                            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("Refresh") },
-                                    leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
-                                    onClick = { showMenu = false; viewModel.refresh() },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Sign out") },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, null) },
-                                    onClick = { showMenu = false; onSignOut() },
-                                )
-                                HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Hairline)
-                                DropdownMenuItem(
-                                    text = { Text("Delete account", color = ErrorRed) },
-                                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = ErrorRed) },
-                                    onClick = { showMenu = false; showDeleteAccount = true },
-                                )
-                            }
-                        }
-                    }
-                }
-                item {
-                    Column(Modifier.padding(horizontal = 24.dp)) {
-                        Text("Your trips", style = MaterialTheme.typography.displaySmall)
-                        NewTripButton(Modifier.padding(top = 20.dp)) { showTripForm = true }
-                    }
-                }
-                state.error?.let { message ->
-                    item { Notice(message, true, Modifier.padding(horizontal = 24.dp)) }
-                }
-                if (state.loading) {
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            TripLoadingSkeleton(Modifier.padding(horizontal = 24.dp))
-                        }
-                    }
-                } else if (state.trips.isEmpty()) {
-                    item {
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 24.dp)
-                                .clip(RoundedCornerShape(14.dp)).background(SoftCloud).padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                state.error?.let { message -> item(key = "error") { Notice(message, true) } }
+                when {
+                    state.loading -> item(key = "loading") { LoadingState("Loading trips") }
+                    empty -> item(key = "empty") {
+                        EmptyState(
+                            Icons.Outlined.Explore, MaterialShapes.Cookie9Sided,
+                            title = "Good trips start here",
+                            body = "Add a trip, set a budget, and log each cost as it lands.",
                         ) {
-                            Box(
-                                Modifier.size(64.dp).clip(CircleShape).background(CanvasWhite),
-                                contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Outlined.Explore, null, tint = AccentInk, modifier = Modifier.size(28.dp)) }
-                            Text(
-                                "Good trips start here",
-                                Modifier.padding(top = 18.dp),
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                            Text(
-                                "Add a trip, set a budget, and log each cost as it lands.",
-                                Modifier.padding(top = 6.dp),
-                                color = Ash,
-                                style = MaterialTheme.typography.bodyMedium,
-                                textAlign = TextAlign.Center,
-                            )
-                            TextButton(onClick = { showJoin = true }, Modifier.padding(top = 8.dp)) {
-                                Text("I have an invite code", color = Ink, style = MaterialTheme.typography.labelMedium)
+                            PrimaryButton("New trip", icon = Icons.Outlined.Add) { showTripForm = true }
+                            TextButton(onClick = { showJoin = true }, shapes = ButtonDefaults.shapes()) {
+                                Text("I have an invite code")
                             }
                         }
                     }
-                } else {
-                    val sections = listOf(
-                        "Active trips" to state.trips.filter { tripPhase(it.trip) is TripPhase.Active },
-                        "Upcoming trips" to state.trips.filter { tripPhase(it.trip) is TripPhase.Upcoming },
-                        "Dates open" to state.trips.filter { tripPhase(it.trip) is TripPhase.Undated },
-                        "Past trips" to state.trips.filter { tripPhase(it.trip) is TripPhase.Past },
-                    )
-                    sections.forEach { (title, trips) ->
-                        if (trips.isNotEmpty()) {
-                            item(key = title) {
-                                Row(
-                                    Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(title, style = MaterialTheme.typography.headlineSmall)
-                                    Text(
-                                        trips.size.toString(),
-                                        Modifier.padding(start = 8.dp),
-                                        color = Ash,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                }
+                    else -> {
+                        if (active.isNotEmpty()) {
+                            item(key = "h-active") { SectionHeader("Under way", Modifier.animateItem()) }
+                            items(active, key = { it.trip.id }) { summary ->
+                                ActiveTripCard(summary, Modifier.animateItem()) { onOpenTrip(summary.trip.id) }
                             }
-                            // Trips still to come get a full card; finished ones are
-                            // collected, stamps on a passport page, two across.
-                            if (title == "Past trips") {
-                                items(trips.chunked(2), key = { row -> row.first().trip.id }) { row ->
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 24.dp).animateItem(),
-                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                    ) {
-                                        row.forEach { summary ->
-                                            StampTile(summary, Modifier.weight(1f)) { onOpenTrip(summary.trip.id) }
-                                        }
-                                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                        if (upcoming.isNotEmpty()) {
+                            item(key = "h-upcoming") { SectionHeader("Coming up", Modifier.animateItem().padding(top = 8.dp), count = upcoming.size) }
+                            items(upcoming, key = { it.trip.id }) { summary ->
+                                TripCard(summary, Modifier.animateItem()) { onOpenTrip(summary.trip.id) }
+                            }
+                        }
+                        if (undated.isNotEmpty()) {
+                            item(key = "h-undated") { SectionHeader("Dates open", Modifier.animateItem().padding(top = 8.dp), count = undated.size) }
+                            items(undated, key = { it.trip.id }) { summary ->
+                                TripCard(summary, Modifier.animateItem()) { onOpenTrip(summary.trip.id) }
+                            }
+                        }
+                        // Finished trips are collected, stamps on a passport page, two across.
+                        if (past.isNotEmpty()) {
+                            item(key = "h-past") { SectionHeader("Past trips", Modifier.animateItem().padding(top = 8.dp), count = past.size) }
+                            items(past.chunked(2), key = { row -> "past-" + row.first().trip.id }) { row ->
+                                Row(Modifier.fillMaxWidth().animateItem(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    row.forEach { summary ->
+                                        StampTile(summary, Modifier.weight(1f)) { onOpenTrip(summary.trip.id) }
                                     }
-                                }
-                            } else {
-                                items(trips, key = { it.trip.id }) { summary ->
-                                    ListingCard(
-                                        summary = summary,
-                                        modifier = Modifier.padding(horizontal = 24.dp).animateItem(),
-                                        onClick = { onOpenTrip(summary.trip.id) },
-                                    )
+                                    if (row.size == 1) Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
                     }
                 }
-                item { Spacer(Modifier.height(28.dp)) }
             }
         }
     }
@@ -267,46 +260,189 @@ fun TripsScreen(
     }
 }
 
-/**
- * The way into a new trip, drawn as the empty slot the next stamp will fill: a
- * dashed, tilted stamp outline holding the plus, on a wash of the accent.
- */
+private fun tripsSubtitle(active: Int, ahead: Int, past: Int): String =
+    listOfNotNull(
+        active.takeIf { it > 0 }?.let { "$it under way" },
+        ahead.takeIf { it > 0 }?.let { "$it ahead" },
+        past.takeIf { it > 0 }?.let { "$it stamped" },
+    ).joinToString(" · ").ifEmpty { "Go places. Keep count." }
+
 @Composable
-private fun NewTripButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(20.dp)
-    val accentInk = AccentInk
-    val wash = if (isSystemInDarkTheme()) Color(0xFF1E2833) else Color(0xFFEBF2FA)
-    Row(
-        modifier.fillMaxWidth().clip(shape).background(wash)
-            .drawBehind { dashedOutline(20.dp.toPx(), accentInk.copy(alpha = 0.3f), 6.dp.toPx(), 4.dp.toPx()) }
-            .clickable(onClickLabel = "Create a trip", onClick = onClick)
-            .semantics(mergeDescendants = true) {}
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier.size(52.dp).rotate(-3f)
-                .drawBehind { dashedOutline(12.dp.toPx(), accentInk.copy(alpha = 0.5f), 4.5.dp.toPx(), 3.dp.toPx()) },
-            contentAlignment = Alignment.Center,
-        ) { Icon(Icons.Outlined.Add, null, Modifier.size(22.dp), tint = accentInk) }
-        Column(Modifier.weight(1f).padding(start = 16.dp)) {
-            Text("New trip", style = MaterialTheme.typography.titleMedium)
-            Text("Start your next stamp", Modifier.padding(top = 2.dp), color = Ash, style = MaterialTheme.typography.bodyMedium)
-        }
-        Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(20.dp), tint = accentInk)
+private fun AccountMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onRefresh: () -> Unit,
+    onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit,
+) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss, shape = MaterialTheme.shapes.large) {
+        DropdownMenuItem(
+            text = { Text("Refresh") },
+            leadingIcon = { Icon(Icons.Outlined.Refresh, null) },
+            onClick = { onDismiss(); onRefresh() },
+        )
+        DropdownMenuItem(
+            text = { Text("Sign out") },
+            leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Logout, null) },
+            onClick = { onDismiss(); onSignOut() },
+        )
+        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        DropdownMenuItem(
+            text = { Text("Delete account", color = MaterialTheme.colorScheme.error) },
+            leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = MaterialTheme.colorScheme.error) },
+            onClick = { onDismiss(); onDeleteAccount() },
+        )
     }
 }
 
-private fun DrawScope.dashedOutline(corner: Float, color: Color, dash: Float, gap: Float) {
-    val stroke = 1.5.dp.toPx()
-    drawRoundRect(
-        color,
-        topLeft = Offset(stroke / 2, stroke / 2),
-        size = Size(size.width - stroke, size.height - stroke),
-        cornerRadius = CornerRadius(corner),
-        style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, gap))),
-    )
+/* ------------------------------------------------------------------ cards */
+
+/**
+ * A trip under way, as the hero of the page: the stamp, the day it is, and a
+ * wave that has travelled as far through the trip as you have. Wears the
+ * trip's own colours.
+ */
+@Composable
+private fun ActiveTripCard(summary: TripSummary, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val trip = summary.trip
+    val phase = tripPhase(trip) as? TripPhase.Active ?: return
+    TripTheme(trip) {
+        val interaction = rememberInteraction()
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth().pressScale(interaction),
+            shape = MaterialTheme.shapes.extraLargeIncreased,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            interactionSource = interaction,
+        ) {
+            Column(Modifier.padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Stamp(trip)
+                    Column(Modifier.padding(start = 20.dp).weight(1f)) {
+                        Overline("Under way")
+                        Text(
+                            trip.name, Modifier.padding(top = 4.dp),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                        )
+                        Text(
+                            dateRange(trip.startDate, trip.endDate), Modifier.padding(top = 2.dp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .75f),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                Row(Modifier.padding(top = 20.dp), verticalAlignment = Alignment.Bottom) {
+                    Text("Day ${phase.day}", style = MaterialTheme.typography.headlineMediumEmphasized)
+                    Text(
+                        " of ${phase.total}", Modifier.padding(bottom = 4.dp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .75f),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        spendText(summary), Modifier.padding(bottom = 4.dp),
+                        style = MaterialTheme.typography.labelLargeEmphasized,
+                    )
+                }
+                LinearWavyProgressIndicator(
+                    progress = { (phase.day.toFloat() / phase.total.coerceAtLeast(1)).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .16f),
+                )
+            }
+        }
+    }
 }
+
+/**
+ * A trip still to come, led by its stamp, on a surface tinted with the
+ * stamp's own hue. A countdown pill says how soon.
+ */
+@Composable
+private fun TripCard(summary: TripSummary, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val trip = summary.trip
+    TripTheme(trip) {
+        val interaction = rememberInteraction()
+        Surface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth().pressScale(interaction),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            interactionSource = interaction,
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Stamp(trip)
+                Column(Modifier.padding(start = 20.dp).weight(1f)) {
+                    if (tripPhase(trip) is TripPhase.Upcoming) {
+                        Text(
+                            phaseLabel(trip),
+                            Modifier.padding(bottom = 10.dp).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelLargeEmphasized,
+                        )
+                    }
+                    Text(
+                        trip.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                    )
+                    // An undated trip's section and stamp already say so; don't say it a third time.
+                    if (trip.startDate != null || trip.endDate != null) Text(
+                        dateRange(trip.startDate, trip.endDate), Modifier.padding(top = 2.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        spendText(summary), Modifier.padding(top = 12.dp),
+                        color = if (summary.spent.signum() > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, style = MaterialTheme.typography.labelLargeEmphasized,
+                    )
+                    if (trip.budget.signum() > 0 && summary.spent.signum() > 0) {
+                        BudgetMeter(summary.spent, trip.budget, Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A finished trip as a stamp on the passport page, its total underneath. */
+@Composable
+private fun StampTile(summary: TripSummary, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val trip = summary.trip
+    TripTheme(trip) {
+        val interaction = rememberInteraction()
+        Surface(
+            onClick = onClick,
+            modifier = modifier.pressScale(interaction),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            interactionSource = interaction,
+        ) {
+            Column(
+                Modifier.padding(horizontal = 12.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Stamp(trip)
+                Text(
+                    trip.name, Modifier.padding(top = 14.dp), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMediumEmphasized,
+                )
+                Text(
+                    if (summary.spent.signum() > 0) moneyShort(summary.spent, trip.currency) else "No expenses",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ dialogs */
 
 /**
  * Play requires an app that lets people create an account to let them delete it
@@ -328,8 +464,9 @@ internal fun DeleteAccountDialog(
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        shape = RoundedCornerShape(14.dp),
-        title = { Text("Delete your account?", style = MaterialTheme.typography.headlineSmall) },
+        icon = { Icon(Icons.Outlined.PersonRemove, null) },
+        iconContentColor = MaterialTheme.colorScheme.error,
+        title = { Text("Delete your account?") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
@@ -340,43 +477,34 @@ internal fun DeleteAccountDialog(
                             "${trips} ${if (trips == 1) "trip" else "trips"} you own and the " +
                             "${expenses} ${if (expenses == 1) "expense" else "expenses"} logged on them."
                     },
-                    color = Ash,
-                    style = MaterialTheme.typography.bodyMedium,
                 )
-                Text(
-                    "Trips someone else owns stay with them — you just lose access.",
-                    color = Ash,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Text("Trips someone else owns stay with them — you just lose access.")
                 Text(
                     error ?: "This cannot be undone.",
-                    color = ErrorRed,
-                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMediumEmphasized,
                 )
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy, onClick = {
-                scope.launch {
-                    busy = true
-                    error = null
-                    // Not the exception text: that is the whole REST exchange, bearer
-                    // token included.
-                    onDelete().onFailure { error = "Could not delete the account. Check your connection and try again." }
-                    busy = false
-                }
-            }) {
-                Text(
-                    if (busy) "Deleting…" else "Delete",
-                    color = ErrorRed,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
+            TextButton(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        error = null
+                        // Not the exception text: that is the whole REST exchange, bearer
+                        // token included.
+                        onDelete().onFailure { error = "Could not delete the account. Check your connection and try again." }
+                        busy = false
+                    }
+                },
+            ) { Text(if (busy) "Deleting…" else "Delete", style = MaterialTheme.typography.labelLargeEmphasized) }
         },
         dismissButton = {
-            TextButton(enabled = !busy, onClick = onDismiss) {
-                Text("Cancel", color = Ink, style = MaterialTheme.typography.labelMedium)
-            }
+            TextButton(enabled = !busy, onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text("Cancel") }
         },
     )
 }
@@ -393,51 +521,38 @@ internal fun JoinTripDialog(
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(14.dp),
-        title = { Text("Join a trip", style = MaterialTheme.typography.headlineSmall) },
+        icon = {
+            ShapedIcon(
+                Icons.Outlined.ConfirmationNumber, MaterialShapes.Cookie7Sided, size = 56.dp, iconSize = 26.dp,
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            )
+        },
+        title = { Text("Join a trip") },
         text = {
-            Column {
-                Text(
-                    "Enter the eight-character code your travel companion sent you.",
-                    color = Ash,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("Enter the eight-character code your travel companion sent you.")
                 WayfareInput(
                     code, { code = it.uppercase().filter(Char::isLetterOrDigit).take(8); error = null },
-                    "Invite code", Modifier.padding(top = 16.dp), error = error,
+                    "Invite code", error = error,
+                    textStyle = MaterialTheme.typography.titleLargeEmphasized.copy(letterSpacing = MaterialTheme.typography.titleLarge.fontSize * 0.2f),
                 )
-
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy, onClick = {
-                if (code.length != 8) error = "Enter all eight characters."
-                else scope.launch {
-                    busy = true
-                    onJoin(code).onFailure { error = it.message ?: "That code did not work." }
-                    busy = false
-                }
-            }) { Text(if (busy) "Joining…" else "Join", color = AccentInk, style = MaterialTheme.typography.labelMedium) }
+            TextButton(
+                enabled = !busy,
+                shapes = ButtonDefaults.shapes(),
+                onClick = {
+                    if (code.length != 8) error = "Enter all eight characters."
+                    else scope.launch {
+                        busy = true
+                        onJoin(code).onFailure { error = it.message ?: "That code did not work." }
+                        busy = false
+                    }
+                },
+            ) { Text(if (busy) "Joining…" else "Join", style = MaterialTheme.typography.labelLargeEmphasized) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = Ink, style = MaterialTheme.typography.labelMedium) } },
+        dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text("Cancel") } },
     )
 }
-
-/**
- * Inputs sit on white behind a hairline border and switch to Ink on focus —
- * the system never tints a field with the accent.
- */
-@Composable
-fun wayfareFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = Ink,
-    unfocusedBorderColor = Hairline,
-    errorBorderColor = ErrorRed,
-    focusedTextColor = Charcoal,
-    unfocusedTextColor = Ink,
-    focusedLabelColor = Ash,
-    unfocusedLabelColor = Ash,
-    errorLabelColor = ErrorRed,
-    cursorColor = Ink,
-    focusedContainerColor = CanvasWhite,
-    unfocusedContainerColor = CanvasWhite,
-)
