@@ -6,19 +6,27 @@ import WayfareCore
 /// one type family, disciplined grayscale for everything else — the passport
 /// stamps are meant to carry the colour.
 enum Palette {
-  /// Pastel blue fill for the one primary action on a surface. Too light for
-  /// white text, so anything on it uses ``onAccent``.
-  static let accent = Color(light: 0xC6DAEF, dark: 0xB3CDE8)
+  /// The one accent, as a glass tint: the fill of `.glassProminent` buttons and
+  /// the app's `tint`. A mid blue rather than the old pastel, so white labels
+  /// hold their contrast on it in light and dark.
+  static let glassTint = Color(light: 0x3E6A93, dark: 0x4A79A6)
+  /// Pastel blue wash for selected and "today" states on solid surfaces. Too
+  /// light for white text, so anything on it uses ``onAccent``.
+  static let accent = Color(light: 0xD7E5F3, dark: 0x2A3D52)
   /// Labels and glyphs sitting on ``accent``.
-  static let onAccent = Color(hex: 0x1E2B3A)
-  /// The accent as text, icons and meter fills, dark enough to read on canvas.
+  static let onAccent = Color(light: 0x1E2B3A, dark: 0xDCE9F6)
+  /// The accent as text, icons and meter fills, dark enough to read on a surface.
   static let accentInk = Color(light: 0x3E6A93, dark: 0xA9C8E8)
 
-  static let canvas = Color(light: 0xFFFFFF, dark: 0x181A1B)
-  /// Subsurface tint for sections that should step back from the white canvas.
-  static let softCloud = Color(light: 0xF7F7F7, dark: 0x242729)
-  /// The 1pt workhorse: every card-to-card and row-to-row divider.
-  static let hairline = Color(light: 0xDDDDDD, dark: 0x44484B)
+  /// The grouped background everything sits on. A step off white so solid
+  /// cards read against it and glass has something to lift from.
+  static let canvas = Color(light: 0xF2F2F5, dark: 0x0E1011)
+  /// Solid content: cards, grouped rows, fields.
+  static let surface = Color(light: 0xFFFFFF, dark: 0x1C1F21)
+  /// A fill inside a surface: glyph circles, meter tracks, skeletons.
+  static let softCloud = Color(light: 0xEEEFF2, dark: 0x2A2E31)
+  /// Row-to-row dividers inside a grouped surface.
+  static let hairline = Color(light: 0xE3E3E8, dark: 0x34383B)
 
   /// The system's near-black. Roughly 90% of all text, and never pure black.
   static let ink = Color(light: 0x222222, dark: 0xF3F3F2)
@@ -28,10 +36,12 @@ enum Palette {
   static let ash = Color(light: 0x6A6A6A, dark: 0xB6B9BB)
   /// Disabled controls and low-priority metadata.
   static let mute = Color(light: 0x929292, dark: 0x94999D)
-  /// Tertiary dividers, icon strokes, placeholder avatars.
+  /// Tertiary strokes and placeholder glyphs.
   static let stone = Color(light: 0xC1C1C1, dark: 0x70777C)
 
   static let errorRed = Color(light: 0xC13515, dark: 0xFF927D)
+  /// Wash behind an error or warning on a solid surface.
+  static let errorWash = Color(light: 0xFCEDE9, dark: 0x3A211B)
   static let deepError = Color(hex: 0xB32505)
   /// Legal and informational links — the one non-monochrome link colour.
   static let infoBlue = Color(hex: 0x428BFF)
@@ -121,35 +131,34 @@ extension View {
   }
 }
 
-// MARK: - Radius and elevation
+// MARK: - Radius and surfaces
 
-/// The system's radius scale. Circular icon buttons and avatars use `.circle`
-/// instead — 50% is the signature geometry and never approximated.
+/// Continuous corners throughout. Controls are capsules or circles, the shapes
+/// the system's glass takes, so they are not on this scale.
 enum Radius {
-  /// Inline tags and chips.
-  static let chip: CGFloat = 4
-  /// Buttons, inputs, dropdowns.
-  static let control: CGFloat = 8
-  /// Listing photography, generic containers, badges.
-  static let card: CGFloat = 14
-  /// Pill buttons, hero images, the booking panel.
-  static let panel: CGFloat = 20
-  /// The search pill and extra-large containers.
-  static let pill: CGFloat = 32
+  /// Inline tags and day badges.
+  static let chip: CGFloat = 8
+  /// Inputs and notices.
+  static let control: CGFloat = 14
+  /// Grouped rows: a day of the plan, a day of expenses.
+  static let group: CGFloat = 22
+  /// Trip cards and the budget hero.
+  static let card: CGFloat = 26
+  /// The sign-in glass panel and other extra-large containers.
+  static let panel: CGFloat = 32
 }
 
 extension View {
-  /// The signature three-layer lift: three low-opacity shadows that read as one
-  /// cohesive elevation. Panels and sheets only — never a listing card.
-  func panelElevation() -> some View {
-    self
-      .shadow(color: .black.opacity(0.02), radius: 0.5, x: 0, y: 0)
-      .shadow(color: .black.opacity(0.04), radius: 3, x: 0, y: 2)
-      .shadow(color: .black.opacity(0.10), radius: 4, x: 0, y: 4)
-  }
-
+  /// The screen's grouped background. Solid cards sit on it; glass floats over it.
   func canvasScreen() -> some View {
     scrollContentBackground(.hidden).background(Palette.canvas).foregroundStyle(Palette.ink)
+  }
+
+  /// A solid content surface: no shadow, since depth belongs to the glass.
+  func surface(
+    _ fill: Color = Palette.surface, radius: CGFloat = Radius.card
+  ) -> some View {
+    background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
   }
 }
 
@@ -213,137 +222,126 @@ extension WayfareCore.Category {
 
 // MARK: - Buttons
 
-/// The accent CTA. One per surface: the moment the whole grayscale palette
-/// exists to set up. Pressing scales to 0.98 rather than tinting or lifting.
+/// The accent CTA on prominent glass. One per surface.
 struct PrimaryButton: View {
   let title: String
   var busy = false
   var icon: String?
+  /// Fill the available width; off for a button that sizes to its label.
+  var expand = true
   let action: () -> Void
   var body: some View {
     Button(action: action) {
       HStack(spacing: 8) {
         if busy {
-          ProgressView().tint(Palette.onAccent)
+          ProgressView().tint(.white)
         } else {
-          if let icon { Image(systemName: icon).font(.system(size: 16)) }
+          if let icon { Image(systemName: icon).font(.system(size: 16, weight: .semibold)) }
           Text(title).typeStyle(.labelLarge)
         }
       }
-      .frame(maxWidth: .infinity).frame(minHeight: 48)
+      .frame(maxWidth: expand ? .infinity : nil).padding(.vertical, 4)
     }
-    .buttonStyle(ControlButtonStyle(accent: true))
+    .buttonStyle(.glassProminent).buttonBorderShape(.capsule).controlSize(.large)
+    .tint(Palette.glassTint)
     .accessibilityLabel(title).accessibilityValue(busy ? "Saving" : "")
     .disabled(busy)
   }
 }
 
-/// White, hairline-bordered, ink label. Every action that is not the one CTA.
+/// Clear glass with an ink label. Every action that is not the one CTA.
 struct SecondaryButton: View {
   let title: String
-  var pill = false
   var icon: String?
   let action: () -> Void
   var body: some View {
     Button(action: action) {
       HStack(spacing: 8) {
-        if let icon { Image(systemName: icon).font(.system(size: 16)) }
+        if let icon { Image(systemName: icon).font(.system(size: 16, weight: .medium)) }
         Text(title).typeStyle(.labelLarge)
       }
-      .frame(maxWidth: .infinity).frame(minHeight: 48)
+      .foregroundStyle(Palette.ink)
+      .frame(maxWidth: .infinity).padding(.vertical, 4)
     }
-    .buttonStyle(ControlButtonStyle(radius: pill ? Radius.panel : Radius.control))
+    .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
   }
 }
 
-private struct ControlButtonStyle: ButtonStyle {
-  @Environment(\.isEnabled) private var enabled
-  var accent = false
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  var radius: CGFloat = Radius.control
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .foregroundStyle(accent ? (enabled ? Palette.onAccent : Palette.stone) : Palette.ink)
-      .background(accent ? (enabled ? Palette.accent : Palette.softCloud) : Palette.canvas,
-        in: RoundedRectangle(cornerRadius: radius))
-      .overlay { if !accent { RoundedRectangle(cornerRadius: radius).stroke(Palette.hairline, lineWidth: 1) } }
-      .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-      .animation(reduceMotion ? nil : .spring(duration: 0.2), value: configuration.isPressed)
-  }
-}
-
-/// The circular icon button that recurs throughout the system — back, share,
-/// options, carousel controls. Always 50%, never any other geometry.
+/// The circular glass control that recurs throughout: add, search, filters.
+/// Drawn with `glassEffect` on a fixed 44pt frame, so the hit target is exact.
 struct CircleIconButton: View {
   let symbol: String
   let label: String
-  /// On photography the button turns white and takes a hairline ring so it
-  /// separates from whatever colour happens to sit behind it.
-  var onPhotograph = false
-  /// A toggle that is on: white with an Ink ring, the same switch to Ink a
-  /// focused field makes, so the state reads at a glance without the accent.
+  /// A toggle that is on: the glass takes the accent tint and the glyph turns white.
   var active = false
   let action: () -> Void
   var body: some View {
     Button(action: action) {
-      Image(systemName: symbol).font(.system(size: 16, weight: .medium))
-        .foregroundStyle(Palette.ink).frame(width: 44, height: 44)
+      Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
+        .foregroundStyle(active ? Color.white : Palette.ink)
+        .frame(width: 44, height: 44).contentShape(Circle())
     }
-    .buttonStyle(CircleButtonStyle(onPhotograph: onPhotograph, active: active))
+    .buttonStyle(.plain)
+    .glassEffect(active ? .regular.tint(Palette.glassTint).interactive() : .regular.interactive(), in: .circle)
     .accessibilityLabel(label)
+    .accessibilityAddTraits(active ? [.isSelected] : [])
   }
 }
 
-private struct CircleButtonStyle: ButtonStyle {
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  let onPhotograph: Bool
-  let active: Bool
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .background(active || onPhotograph ? Palette.canvas : Palette.softCloud, in: Circle())
-      .overlay {
-        if active {
-          Circle().strokeBorder(Palette.ink, lineWidth: 1.5)
-        } else if onPhotograph {
-          Circle().stroke(Palette.hairline, lineWidth: 1)
-        }
-      }
-      .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
-      .animation(reduceMotion ? nil : .spring(duration: 0.2), value: configuration.isPressed)
+/// A small glass capsule: countdowns, "Today", "Next". Tinted glass takes a
+/// white label; clear glass keeps ink.
+struct GlassPill: View {
+  let text: String
+  var symbol: String?
+  var tint: Color?
+  var body: some View {
+    HStack(spacing: 4) {
+      if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)) }
+      Text(text).typeStyle(.labelSmall)
+    }
+    .foregroundStyle(tint == nil ? Palette.ink : Color.white)
+    .padding(.horizontal, 10).padding(.vertical, 5)
+    .glassEffect(tint.map { Glass.regular.tint($0) } ?? .regular, in: .capsule)
   }
 }
 
 // MARK: - Feedback
 
+/// Information on a solid wash; errors on a red wash. Content, not chrome, so
+/// never glass.
 struct Notice: View {
   let text: String
   var isError = false
   var body: some View {
-    Text(text)
-      .typeStyle(.bodyMedium).foregroundStyle(isError ? Palette.errorRed : Palette.ash)
-      .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-      .background(isError ? Palette.canvas : Palette.softCloud,
-                  in: RoundedRectangle(cornerRadius: Radius.control))
-      .overlay {
-        if isError {
-          RoundedRectangle(cornerRadius: Radius.control).stroke(Palette.errorRed, lineWidth: 1)
-        }
-      }
-      .accessibilityAddTraits(.updatesFrequently)
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Image(systemName: isError ? "exclamationmark.triangle.fill" : "info.circle.fill")
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(isError ? Palette.errorRed : Palette.accentInk)
+        .accessibilityHidden(true)
+      Text(text).typeStyle(.bodyMedium)
+        .foregroundStyle(isError ? Palette.errorRed : Palette.charcoal)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+    .surface(isError ? Palette.errorWash : Palette.surface, radius: Radius.control)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(.updatesFrequently)
   }
 }
 
 // MARK: - Inputs
 
 extension View {
-  /// A text input: white behind a hairline border at the control radius,
-  /// switching to Ink on focus. The system never tints a field with the accent.
+  /// A text input: a solid, filled field with continuous corners. Focus draws
+  /// an accent ring; an error draws a red one.
   func fieldChrome(focused: Bool = false, invalid: Bool = false) -> some View {
-    padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-      .background(Palette.canvas, in: RoundedRectangle(cornerRadius: Radius.control))
+    padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+      .surface(radius: Radius.control)
       .overlay(
-        RoundedRectangle(cornerRadius: Radius.control)
-          .stroke(invalid ? Palette.errorRed : focused ? Palette.ink : Palette.hairline, lineWidth: 1))
+        RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+          .strokeBorder(
+            invalid ? Palette.errorRed : focused ? Palette.glassTint : Color.clear, lineWidth: 1.5))
+      .animation(.easeOutStrong(0.15), value: focused)
   }
 }
 
@@ -356,9 +354,10 @@ struct LabeledField<Content: View>: View {
   @ViewBuilder let content: Content
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      Text(label).typeStyle(.bodyMedium).foregroundStyle(Palette.ash).accessibilityHidden(true)
+      Text(label).typeStyle(.labelMedium).foregroundStyle(Palette.ash).accessibilityHidden(true)
+        .padding(.leading, 4)
       content.fieldChrome(focused: focused, invalid: error != nil)
-      if let error { FieldError(text: error) }
+      if let error { FieldError(text: error).padding(.leading, 4) }
     }
   }
 }
@@ -375,7 +374,7 @@ struct WayfareTextField: View {
   var body: some View {
     LabeledField(label: label, focused: focused, error: error) {
       TextField(
-        label, text: $text, prompt: Text(prompt).foregroundStyle(Palette.ash),
+        label, text: $text, prompt: Text(prompt).foregroundStyle(Palette.mute),
         axis: lines == nil ? .horizontal : .vertical
       )
       .lineLimit(lines ?? 1...1)
@@ -400,34 +399,31 @@ struct MenuField<Options: View>: View {
         HStack(spacing: 8) {
           Text(value).typeStyle(.bodyLarge).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
           Spacer(minLength: 8)
-          Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .medium))
+          Image(systemName: "chevron.up.chevron.down").font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Palette.ash)
         }
-        .frame(minHeight: 48).contentShape(Rectangle())
+        .frame(minHeight: 50).contentShape(Rectangle())
       }
       .accessibilityLabel(label).accessibilityValue(value)
     }
   }
 }
 
-/// The reserve bar: a sheet's one primary action pinned under its content with
-/// a hairline above, so it never scrolls away or sits inside a row. An error
-/// shows directly above the button that caused it.
+/// A sheet's one primary action, floating at the bottom on glass. A
+/// `safeAreaBar`, not an opaque band: content scrolls under it and the scroll
+/// edge effect keeps the button legible. An error shows directly above the
+/// button that caused it.
 struct ActionBar<Content: View>: View {
   var error: String?
   @ViewBuilder let content: Content
   var body: some View {
-    VStack(spacing: 0) {
-      HairlineDivider()
-      VStack(spacing: 12) {
-        if let error { Notice(text: error, isError: true) }
-        content
-      }
-      .padding(.horizontal, 24).padding(.vertical, 12)
-      .frame(maxWidth: 700)
+    VStack(spacing: 12) {
+      if let error { Notice(text: error, isError: true) }
+      content
     }
+    .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 8)
+    .frame(maxWidth: 700)
     .frame(maxWidth: .infinity)
-    .background(Palette.canvas)
   }
 }
 
@@ -457,13 +453,14 @@ func dateRange(_ start: String?, _ end: String?) -> String {
 
 // MARK: - Card furniture
 
-/// A compact budget rail with an optional percentage readout on detail views.
+/// A budget meter: a rounded rail that takes the trip's ink, red once over.
 struct BudgetMeter: View {
   let spent: Decimal
   let budget: Decimal
   var showLabel = false
   var fill: Color = Palette.accentInk
   var track: Color = Palette.softCloud
+  var height: CGFloat = 6
   private var rawRatio: Double {
     guard budget > 0 else { return 0 }
     return max(
@@ -486,58 +483,15 @@ struct BudgetMeter: View {
         ZStack(alignment: .leading) {
           Capsule().fill(track)
           Capsule().fill(rawRatio > 1 ? Palette.errorRed : fill)
-            .frame(width: geometry.size.width * ratio)
+            // A sliver of spend still shows as a dot, not nothing.
+            .frame(width: ratio > 0 ? max(height, geometry.size.width * ratio) : 0)
         }
       }
-      .frame(height: 4)
+      .frame(height: height)
     }
     .accessibilityElement()
     .accessibilityLabel("Budget progress")
     .accessibilityValue("\(Int((rawRatio * 100).rounded())) percent of budget spent")
-  }
-}
-
-/// The award-badge lockup: a white pill riding the corner of a photograph.
-struct PhaseBadge: View {
-  let trip: Trip
-  var body: some View {
-    Text(phaseLabel(trip)).typeStyle(.labelSmall).foregroundStyle(Palette.ink)
-      .padding(.horizontal, 10).padding(.vertical, 6)
-      .background(Palette.canvas, in: RoundedRectangle(cornerRadius: Radius.card))
-  }
-}
-
-/// Destination leads; a distinct trip name adds context without repeating it.
-struct TripIdentity: View {
-  let trip: Trip
-  var showPhase = false
-  private var destination: String { trip.destination?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
-  var body: some View {
-    VStack(alignment: .leading, spacing: 8) {
-      HStack(alignment: .firstTextBaseline, spacing: 8) {
-        if !destination.isEmpty {
-          Image(systemName: "mappin.and.ellipse").font(.system(size: 17)).foregroundStyle(Palette.ash)
-            .accessibilityHidden(true)
-        }
-        Text(destination.isEmpty ? trip.name : destination).typeStyle(.headlineSmall)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      if !destination.isEmpty && destination.caseInsensitiveCompare(trip.name.trimmingCharacters(in: .whitespacesAndNewlines)) != .orderedSame {
-        Text(trip.name).typeStyle(.bodyMedium).foregroundStyle(Palette.ash)
-          .fixedSize(horizontal: false, vertical: true)
-      }
-      ViewThatFits(in: .horizontal) {
-        HStack(spacing: 12) { dates }
-        VStack(alignment: .leading, spacing: 6) { dates }
-      }
-    }
-  }
-  @ViewBuilder private var dates: some View {
-    Label(dateRange(trip.startDate, trip.endDate), systemImage: "calendar")
-      .typeStyle(.bodyMedium).foregroundStyle(Palette.ash).fixedSize(horizontal: false, vertical: true)
-    if showPhase && tripPhase(trip) != .undated {
-      Text(phaseLabel(trip)).typeStyle(.labelMedium).foregroundStyle(Palette.ash)
-    }
   }
 }
 
@@ -550,19 +504,60 @@ struct FieldError: View {
   }
 }
 
+/// A category or plan-kind glyph in a filled circle. `highlighted` fills it
+/// with the accent (the plan's next entry).
+struct GlyphBadge: View {
+  let symbol: String
+  var fill: Color = Palette.softCloud
+  var ink: Color = Palette.ink
+  var size: CGFloat = 40
+  var body: some View {
+    Image(systemName: symbol).font(.system(size: size * 0.4, weight: .medium))
+      .foregroundStyle(ink)
+      .frame(width: size, height: size)
+      .background(fill, in: Circle())
+      .accessibilityHidden(true)
+  }
+}
+
+/// A section heading over a grouped surface, with an optional trailing control.
+struct SectionHeading<Trailing: View>: View {
+  let title: String
+  var count: Int?
+  @ViewBuilder var trailing: Trailing
+  var body: some View {
+    HStack(alignment: .center, spacing: 8) {
+      Text(title).typeStyle(.headlineSmall).accessibilityAddTraits(.isHeader)
+      if let count {
+        Text("\(count)").typeStyle(.bodyLarge).foregroundStyle(Palette.ash).monospacedDigit()
+      }
+      Spacer(minLength: 8)
+      trailing
+    }
+    .frame(minHeight: 44)
+  }
+}
+
+extension SectionHeading where Trailing == EmptyView {
+  init(title: String, count: Int? = nil) {
+    self.init(title: title, count: count) { EmptyView() }
+  }
+}
+
 struct TripLoadingSkeleton: View {
   var body: some View {
     // The shape of a stamp card: the stamp, then the trip's name and dates.
     HStack(spacing: 20) {
-      RoundedRectangle(cornerRadius: 18).fill(Palette.hairline).frame(width: 104, height: 128)
+      RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Palette.softCloud)
+        .frame(width: 104, height: 128)
       VStack(alignment: .leading, spacing: 12) {
-        RoundedRectangle(cornerRadius: 10).fill(Palette.hairline).frame(width: 80, height: 20)
-        RoundedRectangle(cornerRadius: 4).fill(Palette.hairline).frame(maxWidth: 180).frame(height: 24)
-        RoundedRectangle(cornerRadius: 4).fill(Palette.hairline).frame(width: 110, height: 16)
+        Capsule().fill(Palette.softCloud).frame(width: 80, height: 22)
+        RoundedRectangle(cornerRadius: 6).fill(Palette.softCloud).frame(maxWidth: 180).frame(height: 22)
+        RoundedRectangle(cornerRadius: 6).fill(Palette.softCloud).frame(width: 110, height: 16)
       }
     }
     .padding(18).frame(maxWidth: .infinity, alignment: .leading)
-    .background(Palette.softCloud, in: RoundedRectangle(cornerRadius: 35, style: .continuous))
+    .surface()
     .accessibilityElement(children: .ignore).accessibilityLabel("Loading trips")
   }
 }

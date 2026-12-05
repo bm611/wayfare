@@ -1,10 +1,10 @@
 # Wayfare for iOS
 
-Native SwiftUI implementation of the Kotlin Android app, targeting iOS 17+ on iPhone and iPad. No WebView, React Native, or embedded web app. Uses the same Supabase tables, membership policies, Auth, and Netlify stamp endpoint as Android/web; no database migration is needed.
+Native SwiftUI implementation of the Kotlin Android app, targeting iOS 26+ on iPhone and iPad and designed in Liquid Glass (see `redesign.md`). No WebView, React Native, or embedded web app. Uses the same Supabase tables, membership policies, Auth, and Netlify stamp endpoint as Android/web; no database migration is needed.
 
 ## Open and run
 
-1. Install full **Xcode 16 or later**, including an iOS simulator runtime. Command Line Tools alone cannot build or run iOS apps.
+1. Install full **Xcode 26 or later**, including an iOS simulator runtime. Command Line Tools alone cannot build or run iOS apps.
 2. Copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig`. Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to the same public values used by Android/web. Keep the `https:/$()/` syntax: ordinary `//` begins an xcconfig comment. Never use a service-role key.
 3. Open `ios/Wayfare.xcodeproj`, choose the **Wayfare** scheme and an iPhone simulator, and Run. For a physical device, select your team under Signing & Capabilities. The provisional bundle ID is `com.wayfare.app.ios`.
 4. In Supabase's redirect allowlist, allow `wayfare-ios://auth` before testing confirmation, recovery, and Google sign-in. Google uses the existing Supabase provider through Apple's `ASWebAuthenticationSession` with PKCE. No Google client secret belongs in the app.
@@ -39,7 +39,7 @@ xcodegen generate --spec ios/project.yml
 - Decimal ledger arithmetic, daily averages and remaining allowance, 30 payment currencies, 12-hour FX cache, explicitly labelled offline estimates, and preserved historical FX rates.
 - Invite-code redemption, native share sheet, travellers, owner removal and member leave. Other travellers' expenses are read-only in the UI.
 - Account-scoped cached data and atomically persisted expense queue; UUID reconciliation prevents duplicate inserts after ambiguous responses. Failed entries remain accessible from the trips screen even if membership is removed.
-- Native forms, date pickers, navigation, destructive-action confirmations, unsaved-change protection, system typography/Dynamic Type, and Android's warm paper/clay palette.
+- Liquid Glass throughout: large navigation titles, glass toolbars, a floating Plan / Budget toolbar on the trip page, glass buttons and chips, and trip cards and pages tinted with each trip's stamp colour. Native forms, date pickers, destructive-action confirmations, unsaved-change protection and Dynamic Type.
 
 ## Boundaries and outstanding device verification
 

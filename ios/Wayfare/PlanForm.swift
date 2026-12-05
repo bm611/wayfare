@@ -162,13 +162,15 @@ struct PlanItemForm: View {
               error: lengthErrors["location"])
           }
           Button {
-            more.toggle()
+            withAnimation(.easeOutStrong(0.2)) { more.toggle() }
           } label: {
-            Text(more ? "Hide more details" : "More details · booking reference, notes")
-              .typeStyle(.labelMedium).underline().foregroundStyle(Palette.accentInk)
-              .frame(minHeight: 44)
+            Label(
+              more ? "Hide more details" : "More details · booking reference, notes",
+              systemImage: more ? "chevron.up" : "chevron.down"
+            )
+            .typeStyle(.labelMedium).foregroundStyle(Palette.ink)
           }
-          .buttonStyle(.plain)
+          .buttonStyle(.glass).buttonBorderShape(.capsule)
           .accessibilityValue(more ? "Expanded" : "Collapsed")
           if more {
             WayfareTextField(
@@ -185,13 +187,14 @@ struct PlanItemForm: View {
             Button(role: .destructive) {
               deleting = true
             } label: {
-              Label("Remove from plan", systemImage: "trash").typeStyle(.labelMedium)
-                .foregroundStyle(Palette.errorRed).frame(maxWidth: .infinity, minHeight: 44)
+              Label("Remove from plan", systemImage: "trash").typeStyle(.labelLarge)
+                .foregroundStyle(Palette.errorRed).frame(maxWidth: .infinity).padding(.vertical, 4)
             }
+            .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
           }
         }.padding(24).frame(maxWidth: 700).frame(maxWidth: .infinity)
       }.scrollDismissesKeyboard(.interactively).canvasScreen().disabled(busy)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
           ActionBar(error: error) {
             PrimaryButton(title: item == nil ? "Add to plan" : "Save changes", busy: busy, action: save)
           }
@@ -207,27 +210,32 @@ struct PlanItemForm: View {
     }
   }
 
-  /// The six kinds as outlined pills; the chosen one takes an Ink ring.
+  /// The six kinds as glass chips in one container; the chosen one takes the
+  /// accent tint, and the glass flows between them as the choice moves.
   private var kindPicker: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("Kind").typeStyle(.bodyMedium).foregroundStyle(Palette.ash).accessibilityHidden(true)
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], alignment: .leading, spacing: 8) {
-        ForEach(PlanKind.allCases, id: \.self) { kind in
-          let active = draft.kind == kind
-          Button {
-            draft.kind = kind
-          } label: {
-            Label(kind.category.label, systemImage: kind.category.symbol)
-              .typeStyle(.bodyMedium).lineLimit(1).minimumScaleFactor(0.8)
-              .foregroundStyle(active ? Palette.ink : Palette.ash)
-              .frame(maxWidth: .infinity, minHeight: 44)
-              .background(Palette.canvas, in: Capsule())
-              .overlay(Capsule().stroke(active ? Palette.ink : Palette.hairline, lineWidth: active ? 1.5 : 1))
-              .contentShape(Capsule())
+      Text("Kind").typeStyle(.labelMedium).foregroundStyle(Palette.ash).accessibilityHidden(true)
+        .padding(.leading, 4)
+      GlassEffectContainer(spacing: 8) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), spacing: 8)], alignment: .leading, spacing: 8) {
+          ForEach(PlanKind.allCases, id: \.self) { kind in
+            let active = draft.kind == kind
+            Button {
+              withAnimation(.smooth(duration: 0.25)) { draft.kind = kind }
+            } label: {
+              Label(kind.category.label, systemImage: kind.category.symbol)
+                .typeStyle(.labelMedium).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(active ? Color.white : Palette.ink)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .glassEffect(
+              active ? .regular.tint(Palette.glassTint).interactive() : .regular.interactive(),
+              in: .capsule)
+            .accessibilityLabel("Kind: \(kind.category.label)")
+            .accessibilityAddTraits(active ? [.isSelected] : [])
           }
-          .buttonStyle(.plain)
-          .accessibilityLabel("Kind: \(kind.category.label)")
-          .accessibilityAddTraits(active ? [.isSelected] : [])
         }
       }
     }
@@ -377,16 +385,18 @@ struct OptionalTimePicker: View {
     }
     .sheet(isPresented: $open) {
       NavigationStack {
+        // No painted background: at a partial height the sheet is the system's glass.
         VStack {
           DatePicker(title, selection: $selected, displayedComponents: .hourAndMinute)
             .datePickerStyle(.wheel).labelsHidden()
           Spacer(minLength: 0)
         }.padding(16).frame(maxWidth: .infinity)
-          .canvasScreen().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+          .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
           .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { open = false } }
+            ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { open = false } }
             ToolbarItem(placement: .confirmationAction) {
-              Button("Use time") { value = Self.string(selected); open = false }
+              Button(role: .confirm) { value = Self.string(selected); open = false }
+                .accessibilityLabel("Use time")
             }
             ToolbarItem(placement: .bottomBar) {
               if !value.isEmpty {

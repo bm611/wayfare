@@ -1,25 +1,45 @@
 import SwiftUI
 import WayfareCore
 
-/// Matches `--stamp-*` in the web index.css; the dark tints are the portfolio's.
-private func tintColor(_ tint: StampTint) -> Color {
-  switch tint {
-  case .peach: Color(light: 0xFCD5B9, dark: 0x4E2F1C)
-  case .sky: Color(light: 0xC7E7F9, dark: 0x1C3645)
-  case .sage: Color(light: 0xCDEAD2, dark: 0x223928)
-  case .lilac: Color(light: 0xE1D8F9, dark: 0x332B44)
+extension StampTint {
+  /// The stamp's paper. Matches `--stamp-*` in the web index.css; the dark
+  /// tints are the portfolio's. Cards and the trip page wash with it too.
+  var wash: Color {
+    switch self {
+    case .peach: Color(light: 0xFCD5B9, dark: 0x4E2F1C)
+    case .sky: Color(light: 0xC7E7F9, dark: 0x1C3645)
+    case .sage: Color(light: 0xCDEAD2, dark: 0x223928)
+    case .lilac: Color(light: 0xE1D8F9, dark: 0x332B44)
+    }
+  }
+
+  /// The ink a stamp is pressed in: its own tint, taken deep enough to read as
+  /// text on it (and pale enough on the dark tints). Matches `--stamp-*-ink`.
+  /// Meters, bars and pills on a trip's page take it.
+  var ink: Color {
+    switch self {
+    case .peach: Color(light: 0x8A4424, dark: 0xF6C7A6)
+    case .sky: Color(light: 0x1F5A7A, dark: 0xA9D6F0)
+    case .sage: Color(light: 0x2F6B3C, dark: 0xB5DFBE)
+    case .lilac: Color(light: 0x5B4596, dark: 0xD0C3F5)
+    }
+  }
+
+  /// A deep, saturated version of the ink for tinting glass under white text,
+  /// in light and dark alike.
+  var glass: Color {
+    switch self {
+    case .peach: Color(light: 0xA4552F, dark: 0x9A5432)
+    case .sky: Color(light: 0x266C92, dark: 0x2B6A8C)
+    case .sage: Color(light: 0x387A47, dark: 0x3A7547)
+    case .lilac: Color(light: 0x6A53AA, dark: 0x6650A3)
+    }
   }
 }
 
-/// The ink a stamp is pressed in: its own tint, taken deep enough to read as
-/// text on it (and pale enough on the dark tints). Matches `--stamp-*-ink`.
-private func inkColor(_ tint: StampTint) -> Color {
-  switch tint {
-  case .peach: Color(light: 0x8A4424, dark: 0xF6C7A6)
-  case .sky: Color(light: 0x1F5A7A, dark: 0xA9D6F0)
-  case .sage: Color(light: 0x2F6B3C, dark: 0xB5DFBE)
-  case .lilac: Color(light: 0x5B4596, dark: 0xD0C3F5)
-  }
+extension Trip {
+  /// The trip's stamp tint, which its card and page take as their colour.
+  var tint: StampTint { StampStyle(tripId: id).tint }
 }
 
 /// The place a stamp names: the model's label once it has drawn one, until then
@@ -52,7 +72,7 @@ struct Stamp: View {
   private var art: StampArt? { trip.coverStatus == "ready" ? trip.coverArt : nil }
   private var label: String { stampLabel(trip) }
 
-  private var ink: Color { inkColor(style.tint) }
+  private var ink: Color { style.tint.ink }
 
   var body: some View {
     VStack(spacing: 5) {
@@ -72,7 +92,7 @@ struct Stamp: View {
     }
     .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 12)
     .frame(width: width)
-    .background(tintColor(style.tint), in: shape(corner: 18, width: width))
+    .background(style.tint.wash, in: shape(corner: 18, width: width))
     .overlay { rule.padding(5) }
     .rotationEffect(.degrees(style.tilt))
     .scaleEffect(pressed ? 1 : 1.12)
