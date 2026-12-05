@@ -77,6 +77,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wayfare.app.AppContainer
 import com.wayfare.app.core.Category
 import com.wayfare.app.core.Expense
+import com.wayfare.app.core.PlanItem
+import com.wayfare.app.core.defaultPlanDate
+import com.wayfare.app.core.layoutPlan
+import com.wayfare.app.core.nextEntryKey
+import com.wayfare.app.feature.TripView
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import java.time.LocalDate
+import java.time.LocalTime
 import com.wayfare.app.core.SyncState
 import com.wayfare.app.core.Trip
 import com.wayfare.app.core.TripMember
@@ -116,7 +125,15 @@ fun TripDetailScreen(
     var showDeleteTrip by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
     var showActions by remember { mutableStateOf(false) }
+    var showPlanItem by remember { mutableStateOf(false) }
+    var editingPlanItem by remember { mutableStateOf<PlanItem?>(null) }
+    var planDate by remember { mutableStateOf<LocalDate?>(null) }
     val scope = rememberCoroutineScope()
+    fun openPlanItem(item: PlanItem?, date: LocalDate?) {
+        editingPlanItem = item
+        planDate = date
+        showPlanItem = true
+    }
 
     OnResume(viewModel::onResume)
 
@@ -157,12 +174,17 @@ fun TripDetailScreen(
         },
         floatingActionButton = {
             if (trip != null) {
+                val planning = state.view == TripView.Plan
                 PrimaryButton(
-                    "Add expense",
+                    if (planning) "Add to plan" else "Add expense",
                     icon = Icons.Outlined.Add,
                 ) {
-                    editingExpense = null
-                    showExpense = true
+                    if (planning) {
+                        openPlanItem(null, defaultPlanDate(trip))
+                    } else {
+                        editingExpense = null
+                        showExpense = true
+                    }
                 }
             }
         },
@@ -187,6 +209,8 @@ fun TripDetailScreen(
                     modifier = Modifier,
                     onSetBudget = { showEditTrip = true },
                     isOwner = trip.ownerId == accountId,
+                    onAddPlanItem = { date -> openPlanItem(null, date) },
+                    onOpenPlanItem = { item -> openPlanItem(item, item.startDate) },
                     onOpenExpense = { expense ->
                         when {
                             expense.syncState != SyncState.Synced -> unsyncedExpense = expense
@@ -199,6 +223,15 @@ fun TripDetailScreen(
         }
     }
 
+    if (trip != null && showPlanItem) PlanItemFormDialog(
+        item = editingPlanItem,
+        defaultDate = planDate,
+        onDismiss = { showPlanItem = false; editingPlanItem = null },
+        onSave = { draft ->
+            editingPlanItem?.let { viewModel.updatePlanItem(it.id, draft) } ?: viewModel.createPlanItem(draft)
+        },
+        onDelete = editingPlanItem?.let { item -> suspend { viewModel.deletePlanItem(item.id) } },
+    )
     if (trip != null && showExpense) ExpenseFormDialog(
         expense = editingExpense,
         currency = trip.currency,
@@ -260,6 +293,8 @@ private fun TripDetailContent(
     modifier: Modifier,
     onSetBudget: () -> Unit,
     isOwner: Boolean,
+    onAddPlanItem: (LocalDate?) -> Unit,
+    onOpenPlanItem: (PlanItem) -> Unit,
     onOpenExpense: (Expense) -> Unit,
 ) {
     // Failed entries never reached the server, so they stay out of every figure
@@ -275,6 +310,29 @@ private fun TripDetailContent(
     val showFilters = filtersOpen || state.category != null || state.payerId != null
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val planning = state.view == TripView.Plan
+    val layout = remember(state.planItems, trip.startDate, trip.endDate) { layoutPlan(state.planItems, trip) }
+    val today = LocalDate.now()
+    val todayInTrip = layout.days.firstOrNull { it.date == today && it.dayNumber != null }
+    val nextKey = todayInTrip?.let { nextEntryKey(it, LocalTime.now()) }
+    // Rows above the plan: the refresh error, the header and the Plan / Budget switch.
+    val planStart = (if (state.error != null) 1 else 0) + 2
+
+    // During the trip, open on today rather than day 1. Once per trip, after the
+    // plan has loaded, so a later edit never yanks the page back.
+    var scrolledToToday by rememberSaveable(trip.id) { mutableStateOf(false) }
+    LaunchedEffect(trip.id, planning, state.planLoading) {
+        if (!planning || state.planLoading || scrolledToToday) return@LaunchedEffect
+        scrolledToToday = true
+        if (todayInTrip == null || todayInTrip.dayNumber == 1) return@LaunchedEffect
+        val dayIndex = layout.days.indexOf(todayInTrip)
+        if (dayIndex < 0) return@LaunchedEffect
+        val index = planStart +
+            (if (state.planError != null) 1 else 0) +
+            (if (layout.before.isNotEmpty()) 1 + layout.before.size else 0) +
+            dayIndex
+        listState.scrollToItem(index)
+    }
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -287,6 +345,23 @@ private fun TripDetailContent(
         state.error?.let { item { Notice(it, true, Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) } }
         item {
             TripHeader(trip)
+        }
+        item {
+            TripViewSwitch(state.view, viewModel::setView, Modifier.padding(horizontal = 24.dp))
+        }
+        if (planning) {
+            planSection(
+                layout = layout,
+                hasItems = state.planItems.isNotEmpty(),
+                loading = state.planLoading,
+                error = state.planError,
+                today = today,
+                nextKey = nextKey,
+                onRetry = viewModel::refresh,
+                onAdd = onAddPlanItem,
+                onSelect = onOpenPlanItem,
+            )
+            return@LazyColumn
         }
         item {
             BookingPanel(
@@ -311,8 +386,8 @@ private fun TripDetailContent(
                 CategoryBreakdown(counted, trip.currency, {
                     viewModel.setCategory(it)
                     filtersOpen = true
-                    // Header, budget panel, then this breakdown: the ledger controls follow.
-                    val ledgerIndex = (if (state.error != null) 1 else 0) + 3
+                    // Header, view switch, budget panel, then this breakdown: the ledger controls follow.
+                    val ledgerIndex = (if (state.error != null) 1 else 0) + 4
                     scope.launch { listState.animateScrollToItem(ledgerIndex) }
                 })
             }

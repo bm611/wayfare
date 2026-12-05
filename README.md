@@ -136,6 +136,12 @@ On the web:
 - The layout logic is `src/lib/plan.ts`, kept pure so `tests/unit/plan.mjs`
   can test it and the native apps can port it.
 
+On Android, the same Plan / Budget switch sits under the trip header. The layout
+is a line-for-line port in `android/app/src/main/java/com/wayfare/app/core/Plan.kt`,
+with `PlanTest.kt` mirroring `tests/unit/plan.mjs`. The plan is cached in Room
+(schema version 3) so the itinerary still opens offline; adding, editing and
+removing items needs a connection.
+
 Dates and times are **local wall-clock values with no time zone**, read exactly
 as a ticket prints them, so nothing moves when the phone changes zone mid-trip.
 

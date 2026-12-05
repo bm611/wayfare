@@ -10,7 +10,12 @@ import com.wayfare.app.core.ExpenseInsert
 import com.wayfare.app.core.ExpenseUpdate
 import com.wayfare.app.core.MemberDto
 import com.wayfare.app.core.CoverDto
+import com.wayfare.app.core.PlanItem
+import com.wayfare.app.core.PlanItemDto
+import com.wayfare.app.core.PlanItemWrite
 import com.wayfare.app.core.ProfileDto
+import com.wayfare.app.core.toDomain
+import com.wayfare.app.data.local.PlanItemEntity
 import com.wayfare.app.core.SyncState
 import com.wayfare.app.core.Trip
 import com.wayfare.app.core.TripDraft
@@ -95,6 +100,9 @@ class WayfareRepository(
     fun observeMembers(accountId: String, tripId: String): Flow<List<TripMember>> =
         database.members().observeTrip(accountId, tripId).map { rows -> rows.map { it.toDomain(accountId) } }
 
+    fun observePlan(accountId: String, tripId: String): Flow<List<PlanItem>> =
+        database.plan().observeTrip(accountId, tripId).map { rows -> rows.map(PlanItemEntity::toDomain) }
+
     suspend fun refreshAll() = refreshGate.withLock {
         val accountId = requireUser()
         val (trips, expenses) = coroutineScope {
@@ -136,6 +144,54 @@ class WayfareRepository(
         refreshMembers(tripId)
     }
 
+    /**
+     * The trip's plan, replaced wholesale: it is only ever written online, so
+     * there is nothing local to keep. Kept apart from [refreshTrip] so a plan
+     * that fails to load never holds back the ledger, or the other way round.
+     */
+    suspend fun refreshPlan(tripId: String) {
+        val accountId = requireUser()
+        val items = loadPages { from, to ->
+            supabase.from("plan_items").select {
+                filter { eq("trip_id", tripId) }
+                order("start_date", Order.ASCENDING, nullsFirst = false)
+                order("start_time", Order.ASCENDING, nullsFirst = false)
+                order("created_at", Order.ASCENDING)
+                order("id", Order.ASCENDING)
+                range(from, to)
+            }.decodeList<PlanItemDto>()
+        }.map(PlanItemDto::toDomain)
+        database.withTransaction {
+            check(currentUserId() == accountId) { "Account changed during refresh" }
+            database.plan().deleteTrip(accountId, tripId)
+            database.plan().upsert(items.map { it.toEntity(accountId) })
+        }
+    }
+
+    suspend fun createPlanItem(tripId: String, write: PlanItemWrite): String {
+        val accountId = requireUser()
+        val created = supabase.from("plan_items").insert(
+            write.toInsert(UUID.randomUUID().toString(), tripId, accountId),
+        ) { select() }.decodeSingle<PlanItemDto>().toDomain()
+        database.plan().upsert(listOf(created.toEntity(accountId)))
+        return created.id
+    }
+
+    suspend fun updatePlanItem(itemId: String, write: PlanItemWrite) {
+        val accountId = requireUser()
+        val updated = supabase.from("plan_items").update(write) {
+            select()
+            filter { eq("id", itemId) }
+        }.decodeSingle<PlanItemDto>().toDomain()
+        database.plan().upsert(listOf(updated.toEntity(accountId)))
+    }
+
+    suspend fun deletePlanItem(itemId: String) {
+        val accountId = requireUser()
+        supabase.from("plan_items").delete { filter { eq("id", itemId) } }
+        database.plan().delete(accountId, itemId)
+    }
+
     private suspend fun fetchExpenses(tripId: String? = null): List<Expense> = loadPages { from, to ->
         supabase.from("expenses").select {
             if (tripId != null) filter { eq("trip_id", tripId) }
@@ -175,7 +231,10 @@ class WayfareRepository(
     suspend fun deleteTrip(tripId: String) {
         val accountId = requireUser()
         supabase.from("trips").delete { filter { eq("id", tripId) } }
-        database.trips().delete(accountId, tripId)
+        database.withTransaction {
+            database.plan().deleteTrip(accountId, tripId)
+            database.trips().delete(accountId, tripId)
+        }
     }
 
     suspend fun createExpense(tripId: String, draft: ExpenseDraft): String {
@@ -373,6 +432,7 @@ class WayfareRepository(
     suspend fun clearAccount(accountId: String) {
         database.withTransaction {
             database.outbox().deleteAll(accountId)
+            database.plan().deleteAll(accountId)
             database.expenses().deleteAll(accountId)
             database.members().deleteAll(accountId)
             database.trips().deleteAll(accountId)
