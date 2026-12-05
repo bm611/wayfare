@@ -90,6 +90,8 @@ export function Sheet({
       (initial ?? dialogRef.current)?.focus({ preventScroll: true });
     });
     const onKey = (e: KeyboardEvent) => {
+      // Another sheet opened on top of this one owns the keyboard until it closes.
+      if (overlayRef.current?.closest("[inert]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         requestClose();

@@ -503,3 +503,112 @@ test('a finished trip opens on what it cost; an empty undated plan says what to 
   await expect(page.getByRole('region', { name: /^Day / })).toHaveCount(0);
   await capture(page, { path: testInfo.outputPath('plan-empty.png'), fullPage: true });
 });
+
+const draft = (fields) => ({
+  kind: 'other', title: '', startDate: '', startTime: '', endDate: '', endTime: '',
+  location: '', confirmation: '', note: '', details: {}, ...fields,
+});
+
+test('a pasted booking is read, reviewed, corrected and added to the plan', async ({ page }, testInfo) => {
+  const requests = await mockApp(page, { plan: lisbonPlan });
+  const reads = [];
+  const found = {
+    status: 200,
+    json: {
+      drafts: [
+        // Already on the plan, typed in by hand: offered, but not chosen.
+        draft({ kind: 'flights', title: 'Amsterdam → Lisbon', startDate: '2026-09-02', startTime: '18:20', endTime: '20:05', details: { from: 'AMS', to: 'LIS', flight_number: 'TP 669' } }),
+        draft({ kind: 'flights', title: 'Lisbon → Amsterdam', startDate: '2026-09-09', startTime: '21:10', endDate: '2026-09-10', endTime: '00:55', confirmation: 'X7K2PQ', details: { from: 'LIS', to: 'AMS', flight_number: 'TP 672' } }),
+        draft({ kind: 'food', title: 'Cervejaria Ramiro', startDate: '2026-09-07', startTime: '20:30', location: 'Av. Almirante Reis 1' }),
+      ],
+      remark: '',
+    },
+  };
+  let answer = found;
+  await page.route('**/api/read-booking', async (route) => {
+    reads.push({ body: route.request().postDataJSON(), auth: route.request().headers().authorization });
+    await route.fulfill({ status: answer.status, json: answer.json });
+  });
+
+  await page.goto('/trip/lisbon?view=plan');
+  await page.getByRole('button', { name: 'Paste a booking' }).click();
+  let dialog = page.getByRole('dialog', { name: 'Paste a booking' });
+  await expect(dialog.getByRole('button', { name: 'Read booking' })).toBeDisabled();
+  await expect(dialog.getByLabel('Confirmation email, itinerary or notes')).toBeFocused();
+  await dialog.getByLabel('Confirmation email, itinerary or notes').fill('Your TAP booking X7K2PQ is confirmed…');
+  await capture(page, { path: testInfo.outputPath('booking-paste.png') });
+
+  // Too many tries is said plainly, and the text stays put for another go.
+  answer = { status: 429, json: {} };
+  await dialog.getByRole('button', { name: 'Read booking' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Wait a minute');
+  await expect(dialog.getByLabel('Confirmation email, itinerary or notes')).toHaveValue(/X7K2PQ/);
+
+  answer = found;
+  await dialog.getByRole('button', { name: 'Read booking' }).click();
+  dialog = page.getByRole('dialog', { name: 'Found 2 flights and 1 reservation' });
+  await expect(dialog).toBeVisible();
+  expect(reads.at(-1).body).toEqual({ tripId: 'lisbon', text: 'Your TAP booking X7K2PQ is confirmed…', today: '2026-09-05' });
+  expect(reads.at(-1).auth).toBe(`Bearer ${session.access_token}`);
+
+  const boxes = dialog.getByRole('checkbox');
+  await expect(boxes.nth(0)).toHaveAttribute('aria-checked', 'false');
+  await expect(dialog.getByText('Already in your plan')).toHaveCount(1);
+  await expect(boxes.nth(1)).toHaveAttribute('aria-checked', 'true');
+  await expect(dialog.getByText('Sep 9 · 21:10 → Sep 10 · 00:55')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Add 2 to plan' })).toBeVisible();
+  await capture(page, { path: testInfo.outputPath('booking-review.png') });
+
+  // Correcting one opens the usual form on top; Escape there leaves the review open.
+  await dialog.getByRole('button', { name: 'Edit Cervejaria Ramiro' }).click();
+  const form = page.getByRole('dialog', { name: 'Check the details' });
+  await expect(form.getByLabel('Where', { exact: true })).toHaveValue('Cervejaria Ramiro');
+  await expect(form.getByLabel('Reservation time')).toHaveValue('20:30');
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Edit Cervejaria Ramiro' }).click();
+  await form.getByLabel('Where', { exact: true }).fill('Ramiro');
+  await form.getByLabel('Reservation time').fill('21:00');
+  await form.getByRole('button', { name: 'Done' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(dialog.getByRole('checkbox', { name: /^Ramiro/ })).toContainText('Sep 7 · 21:00');
+  expect(requests.some((r) => r.path.endsWith('/plan_items') && r.method === 'POST')).toBe(false);
+
+  // Leaving with unadded finds asks first.
+  await page.keyboard.press('Escape');
+  await expect(dialog.getByText('Discard your changes?')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Keep editing' }).click();
+
+  await dialog.getByRole('button', { name: 'Add 2 to plan' }).click();
+  await expect(dialog).toHaveCount(0);
+  const posts = requests.filter((r) => r.path.endsWith('/plan_items') && r.method === 'POST').map((r) => r.body);
+  expect(posts.map((p) => [p.kind, p.title, p.start_date, p.start_time, p.end_date, p.end_time])).toEqual([
+    ['flights', 'Lisbon → Amsterdam', '2026-09-09', '21:10', '2026-09-10', '00:55'],
+    ['food', 'Ramiro', '2026-09-07', '21:00', null, null],
+  ]);
+  expect(posts[0]).toMatchObject({ confirmation: 'X7K2PQ', details: { from: 'LIS', to: 'AMS', flight_number: 'TP 672' } });
+  await expect(page.getByRole('region', { name: 'Day 5, Mon, Sep 7' })).toContainText('Ramiro');
+  await expect(page.getByRole('region', { name: 'Day 7, Wed, Sep 9' })).toContainText('Lisbon → Amsterdam');
+});
+
+test('a booking with nothing to add says why, and the empty plan offers pasting', async ({ page }) => {
+  await mockApp(page, { trip: { start_date: null, end_date: null } });
+  let reads = 0;
+  await page.route('**/api/read-booking', (route) => {
+    reads++;
+    return route.fulfill({ json: { drafts: [], remark: 'This email cancels booking ABC123.' } });
+  });
+  await page.goto('/trip/lisbon?view=plan');
+  await page.getByText('Nothing planned yet').waitFor();
+  await page.getByRole('button', { name: 'Paste a booking' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Paste a booking' });
+  await dialog.getByLabel('Confirmation email, itinerary or notes').fill('Your booking ABC123 has been cancelled.');
+  await dialog.getByRole('button', { name: 'Read booking' }).click();
+  const empty = page.getByRole('dialog', { name: 'Nothing to add' });
+  await expect(empty.getByText('This email cancels booking ABC123.')).toBeVisible();
+  await empty.getByRole('button', { name: 'Try different text' }).click();
+  await expect(page.getByRole('dialog', { name: 'Paste a booking' }).getByLabel('Confirmation email, itinerary or notes')).toHaveValue(/ABC123/);
+  expect(reads).toBe(1);
+});

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { motion } from "motion/react";
-import { MapTrifold, Plus } from "@phosphor-icons/react";
+import { ClipboardText, MapTrifold, Plus } from "@phosphor-icons/react";
+import { Button } from "./Button";
 import { IconButton } from "./Brand";
 import { EmptyState, ErrorNote, ExpenseRowSkeleton } from "./States";
 import { CATEGORIES } from "../lib/categories";
@@ -35,6 +36,7 @@ export function PlanView({
   error,
   onRetry,
   onAdd,
+  onImport,
   onSelect,
 }: {
   trip: Trip;
@@ -44,6 +46,8 @@ export function PlanView({
   onRetry: () => void;
   /** Add an item starting on this day, or undated when null. */
   onAdd: (date: string | null) => void;
+  /** Read flights, stays and plans out of a pasted booking. */
+  onImport: () => void;
   onSelect: (item: PlanItem) => void;
 }) {
   const layout = useMemo(() => layoutPlan(items, trip), [items, trip]);
@@ -90,7 +94,13 @@ export function PlanView({
         <EmptyState
           icon={<MapTrifold size={28} weight="light" />}
           title="Nothing planned yet"
-          body="Add flights, stays and things to do, and they fall into place day by day."
+          body="Add flights, stays and things to do, and they fall into place day by day. Or paste a confirmation email and Wayfare picks out the details."
+          action={
+            <Button variant="quiet" size="sm" onClick={onImport}>
+              <ClipboardText size={16} weight="bold" />
+              Paste a booking
+            </Button>
+          }
         />
       )}
 

@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
   CalendarBlank,
+  ClipboardText,
   DotsThree,
   FunnelSimple,
   MagnifyingGlass,
@@ -25,6 +26,7 @@ import { Menu } from "../components/Menu";
 import { TripSheet } from "../components/TripSheet";
 import { PlanView } from "../components/PlanView";
 import { PlanItemSheet } from "../components/PlanItemSheet";
+import { BookingImportSheet } from "../components/BookingImportSheet";
 import { CATEGORY_LIST } from "../lib/categories";
 import { EmptyState, ErrorNote, ExpenseRowSkeleton } from "../components/States";
 import { useExpenses } from "../hooks/useExpenses";
@@ -32,6 +34,8 @@ import { usePlanItems } from "../hooks/usePlanItems";
 import { useTrip } from "../hooks/useTrips";
 import { dateRange, money, phaseLabel, shortDate, symbolFor, todayISO, tripPhase } from "../lib/format";
 import { cx } from "../lib/cx";
+import { itemToDraft } from "../lib/plan";
+import type { PlanDraft } from "../lib/plan";
 import type { Expense, PlanItem, Trip } from "../lib/types";
 
 type View = "plan" | "budget";
@@ -81,6 +85,9 @@ export function TripDetail() {
   const [planSheetOpen, setPlanSheetOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<PlanItem | null>(null);
   const [planDate, setPlanDate] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
+  // A booking draft being corrected before it joins the plan.
+  const [draftEdit, setDraftEdit] = useState<{ draft: PlanDraft; save: (draft: PlanDraft) => void } | null>(null);
 
   // The view lives in the URL so a reload, or the back button from elsewhere,
   // returns to the same one.
@@ -223,6 +230,7 @@ export function TripDetail() {
               error={planError}
               onRetry={() => void reloadPlan()}
               onAdd={openNewPlan}
+              onImport={() => setImportOpen(true)}
               onSelect={openEditPlan}
             />
           </div>
@@ -402,6 +410,29 @@ export function TripDetail() {
         onDelete={deletePlanItem}
       />
 
+      <BookingImportSheet
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        tripId={trip.id}
+        items={planItems}
+        onCreate={addPlanItem}
+        onEdit={(draft, save) => setDraftEdit({ draft, save })}
+      />
+
+      {/* After the import sheet, so it opens on top of it. Saving here only
+          corrects the draft; the import sheet still decides what gets added. */}
+      <PlanItemSheet
+        open={draftEdit !== null}
+        onClose={() => setDraftEdit(null)}
+        editing={null}
+        defaultDate=""
+        draft={draftEdit?.draft ?? null}
+        labels={{ eyebrow: "From your booking", title: "Check the details", submit: "Done" }}
+        onCreate={async (row) => draftEdit?.save(itemToDraft(row))}
+        onUpdate={async () => {}}
+        onDelete={async () => {}}
+      />
+
       <ExpenseSheet
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
@@ -443,7 +474,18 @@ export function TripDetail() {
 
       {/* Floats bottom-right, as on the phones; the page pads its foot so the
           last row is never hidden under it. It adds to whichever view is showing. */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[700px] justify-end px-6 safe-b">
+      <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[700px] justify-end gap-3 px-6 safe-b">
+        {view === "plan" && (
+          <Button
+            variant="quiet"
+            onClick={() => setImportOpen(true)}
+            aria-label="Paste a booking"
+            className="pointer-events-auto shadow-float"
+          >
+            <ClipboardText size={18} weight="bold" />
+            Paste
+          </Button>
+        )}
         <Button
           variant="accent"
           onClick={view === "plan" ? () => openNewPlan(defaultPlanDate(trip)) : openNew}

@@ -135,6 +135,17 @@ On the web:
   button adds on today (during the trip) or the first day (before it).
 - The layout logic is `src/lib/plan.ts`, kept pure so `tests/unit/plan.mjs`
   can test it and the native apps can port it.
+- **Paste a booking** (beside the floating button, and on an empty plan) reads
+  a confirmation email, itinerary or plain notes into plan items. The
+  `read-booking` Netlify function (served at `/api/read-booking`, a dozen
+  requests a minute per address) sends the text to a DeepSeek flash model on
+  Together with a strict JSON schema; `src/lib/booking.ts` then holds every
+  answer to the item form's own rules, so a confused answer becomes blank
+  fields, not a bad row. Nothing is saved until the person reviews the list:
+  each item can be corrected in the usual form first, and anything already on
+  the plan (same kind, day and booking reference) starts unticked. The pasted
+  text is neither stored nor logged. It needs `TOGETHER_API_KEY` on Netlify;
+  locally, run it with `npm run dev:netlify`.
 
 On Android, the same Plan / Budget switch sits under the trip header. The layout
 is a line-for-line port in `android/app/src/main/java/com/wayfare/app/core/Plan.kt`,
