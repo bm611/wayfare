@@ -5,9 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +22,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ConfirmationNumber
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.PersonRemove
@@ -29,21 +33,24 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MediumExtendedFloatingActionButton
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.toShape
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -59,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -107,26 +115,29 @@ fun TripsScreen(
     val empty = !state.loading && state.trips.isEmpty()
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             LargeFlexibleTopAppBar(
                 title = { Text("Your trips", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 subtitle = { Text(tripsSubtitle(active.size, upcoming.size + undated.size, past.size), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { BrandMark(Modifier.padding(start = 12.dp, end = 4.dp)) },
+                // A quiet mark, not a second primary: the hero card and the FAB
+                // are where the colour goes on this page.
+                navigationIcon = {
+                    BrandMark(
+                        Modifier.padding(start = 12.dp, end = 4.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                // Two matching tonal buttons, each named on long press.
                 actions = {
-                    FilledTonalIconButton(
-                        onClick = { showJoin = true },
-                        shape = MaterialShapes.Cookie7Sided.toShape(),
-                    ) { Icon(Icons.Outlined.ConfirmationNumber, "Join a trip") }
+                    TopBarAction("Join a trip", onClick = { showJoin = true }) {
+                        Icon(Icons.Outlined.GroupAdd, "Join a trip")
+                    }
                     Box(Modifier.padding(end = 8.dp)) {
-                        FilledTonalIconButton(
-                            onClick = { showMenu = true },
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            ),
-                        ) { Icon(Icons.Outlined.Person, "Account") }
+                        TopBarAction("Account", onClick = { showMenu = true }) {
+                            Icon(Icons.Outlined.Person, "Account")
+                        }
                         AccountMenu(
                             expanded = showMenu,
                             onDismiss = { showMenu = false },
@@ -166,8 +177,11 @@ fun TripsScreen(
                 )
             },
         ) {
+            // The top bar listens on the list itself, inside pull-to-refresh, so a
+            // drag back down re-expands the title before it can start a refresh.
+            // Outside it, the refresh took the drag and the title stayed collapsed.
             LazyColumn(
-                Modifier.fillMaxSize(),
+                Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
                 state = listState,
                 // Clear of the FAB (a 80dp medium FAB plus its margin) and the gesture bar.
                 contentPadding = PaddingValues(
@@ -214,9 +228,14 @@ fun TripsScreen(
                         if (past.isNotEmpty()) {
                             item(key = "h-past") { SectionHeader("Past trips", Modifier.animateItem().padding(top = 8.dp), count = past.size) }
                             items(past.chunked(2), key = { row -> "past-" + row.first().trip.id }) { row ->
-                                Row(Modifier.fillMaxWidth().animateItem(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                // Both tiles take the taller one's height, so a wrapped line
+                                // at a large font size never leaves the pair ragged.
+                                Row(
+                                    Modifier.fillMaxWidth().height(IntrinsicSize.Max).animateItem(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
                                     row.forEach { summary ->
-                                        StampTile(summary, Modifier.weight(1f)) { onOpenTrip(summary.trip.id) }
+                                        StampTile(summary, Modifier.weight(1f).fillMaxHeight()) { onOpenTrip(summary.trip.id) }
                                     }
                                     if (row.size == 1) Spacer(Modifier.weight(1f))
                                 }
@@ -257,6 +276,18 @@ fun TripsScreen(
                 }
             },
         )
+    }
+}
+
+/** A tonal icon button in the top bar that names itself in a tooltip on long press. */
+@Composable
+private fun TopBarAction(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        FilledTonalIconButton(onClick = onClick, content = icon)
     }
 }
 
@@ -318,7 +349,8 @@ private fun ActiveTripCard(summary: TripSummary, modifier: Modifier = Modifier, 
         ) {
             Column(Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Stamp(trip)
+                    // The card is the stamp's own hue; the mat keeps its edge.
+                    Stamp(trip, matted = true)
                     Column(Modifier.padding(start = 20.dp).weight(1f)) {
                         Overline("Under way")
                         Text(
@@ -343,7 +375,7 @@ private fun ActiveTripCard(summary: TripSummary, modifier: Modifier = Modifier, 
                     Spacer(Modifier.weight(1f))
                     Text(
                         spendText(summary), Modifier.padding(bottom = 4.dp),
-                        style = MaterialTheme.typography.labelLargeEmphasized,
+                        style = MaterialTheme.typography.labelLargeEmphasized.tabular(),
                     )
                 }
                 LinearWavyProgressIndicator(
@@ -399,7 +431,7 @@ private fun TripCard(summary: TripSummary, modifier: Modifier = Modifier, onClic
                     Text(
                         spendText(summary), Modifier.padding(top = 12.dp),
                         color = if (summary.spent.signum() > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, style = MaterialTheme.typography.labelLargeEmphasized,
+                        maxLines = 1, style = MaterialTheme.typography.labelLargeEmphasized.tabular(),
                     )
                     if (trip.budget.signum() > 0 && summary.spent.signum() > 0) {
                         BudgetMeter(summary.spent, trip.budget, Modifier.padding(top = 8.dp))
@@ -435,7 +467,8 @@ private fun StampTile(summary: TripSummary, modifier: Modifier = Modifier, onCli
                 Text(
                     if (summary.spent.signum() > 0) moneyShort(summary.spent, trip.currency) else "No expenses",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.tabular(),
+                    textAlign = TextAlign.Center,
                 )
             }
         }

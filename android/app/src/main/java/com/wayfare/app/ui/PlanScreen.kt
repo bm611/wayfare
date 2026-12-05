@@ -65,9 +65,12 @@ import com.wayfare.app.core.PlanItem
 import com.wayfare.app.core.PlanKind
 import com.wayfare.app.core.PlanLayout
 import com.wayfare.app.core.PlanRole
+import com.wayfare.app.core.PlanRun
 import com.wayfare.app.core.TRANSPORT_MODES
 import com.wayfare.app.core.entryDetail
+import com.wayfare.app.core.foldPlanDays
 import com.wayfare.app.core.hasEnd
+import com.wayfare.app.core.quietSummary
 import com.wayfare.app.core.toDraft
 import com.wayfare.app.core.validatePlanDraft
 import kotlinx.coroutines.launch
@@ -81,6 +84,15 @@ import java.util.Locale
 private val LONG_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
 fun longDay(date: LocalDate): String = date.format(LONG_DAY)
+
+private val SHORT_MONTH: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)
+
+/** "Sep 7 – 12", or "Sep 28 – Oct 3" across a month. */
+private fun dayRange(from: LocalDate, to: LocalDate): String {
+    val sameMonth = from.year == to.year && from.month == to.month
+    return "${from.format(SHORT_MONTH)} ${from.dayOfMonth} – " +
+        (if (sameMonth) "" else "${to.format(SHORT_MONTH)} ") + to.dayOfMonth
+}
 
 /** Key of the lazy item that holds a day, so the page can scroll to today. */
 fun planDayKey(date: LocalDate) = "plan-day-$date"
@@ -120,16 +132,23 @@ fun LazyListScope.planSection(
         )
     }
 
-    fun days(list: List<PlanDay>) = list.forEach { day ->
-        item(key = planDayKey(day.date)) {
-            PlanDaySection(
-                day = day,
-                isToday = day.date == today,
-                nextKey = if (day.date == today) nextKey else null,
-                onAdd = onAdd,
-                onSelect = onSelect,
-                modifier = Modifier.animateItem(),
-            )
+    // Quiet stretches of a long trip fold into one row each, so only the days
+    // with something happening take up room.
+    fun days(list: List<PlanDay>) = foldPlanDays(list, today).forEach { run ->
+        when (run) {
+            is PlanRun.Day -> item(key = planDayKey(run.day.date)) {
+                PlanDaySection(
+                    day = run.day,
+                    isToday = run.day.date == today,
+                    nextKey = if (run.day.date == today) nextKey else null,
+                    onAdd = onAdd,
+                    onSelect = onSelect,
+                    modifier = Modifier.animateItem(),
+                )
+            }
+            is PlanRun.Quiet -> item(key = "plan-quiet-${run.days.first().date}") {
+                QuietRun(run, onAdd, Modifier.animateItem())
+            }
         }
     }
 
@@ -177,6 +196,47 @@ private fun QuietRow(text: String, onClick: () -> Unit) {
     }
 }
 
+/**
+ * A stretch of days with nothing new on them, as one quiet row: "Days 4–9 ·
+ * Sep 7 – 12" over "Staying at Hotel Avenida". Tapping it adds to its first day.
+ */
+@Composable
+private fun QuietRun(run: PlanRun.Quiet, onAdd: (LocalDate?) -> Unit, modifier: Modifier = Modifier) {
+    val first = run.days.first()
+    val last = run.days.last()
+    val single = run.days.size == 1
+    val numbers = if (first.dayNumber == null || last.dayNumber == null) null
+    else if (single) "Day ${first.dayNumber}" else "Days ${first.dayNumber}–${last.dayNumber}"
+    val dates = if (single) longDay(first.date) else dayRange(first.date, last.date)
+    val summary = quietSummary(run.carrying)
+    Surface(
+        onClick = { onAdd(first.date) },
+        modifier = modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+            contentDescription = listOfNotNull(numbers, dates, summary, "add to ${longDay(first.date)}").joinToString(", ")
+        },
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Row(Modifier.padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    numbers?.let {
+                        Text(
+                            "$it · ",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleSmallEmphasized,
+                        )
+                    }
+                    Text(dates, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(summary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Outlined.Add, null, Modifier.padding(start = 12.dp).size(20.dp))
+        }
+    }
+}
+
 @Composable
 private fun PlanDaySection(
     day: PlanDay,
@@ -198,7 +258,9 @@ private fun PlanDaySection(
                 },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DayBadge(day, isToday)
+                // One turning thing per screen: today's next entry when there is
+                // one, otherwise today's badge.
+                DayBadge(day, isToday, spinning = isToday && day.entries.none { it.key == nextKey })
                 Column(Modifier.padding(start = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -233,11 +295,12 @@ private fun PlanDaySection(
 
 /**
  * The day's number in a nine-sided cookie. Today's is filled with the primary
- * colour and turns slowly, the one moving thing on the plan.
+ * colour and, when [spinning], turns slowly — only while no "Next" entry below
+ * it is already turning, so the plan has a single moving anchor.
  */
 @Composable
-private fun DayBadge(day: PlanDay, isToday: Boolean) {
-    val spin = if (isToday) rememberSpin(20_000) else ({ 0f })
+private fun DayBadge(day: PlanDay, isToday: Boolean, spinning: Boolean) {
+    val spin = if (spinning) rememberSpin(20_000) else ({ 0f })
     val container = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer
     val content = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
     Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {

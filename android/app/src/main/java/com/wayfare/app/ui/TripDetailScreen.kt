@@ -1,11 +1,16 @@
 package com.wayfare.app.ui
 
+import android.content.ClipData
 import android.content.Intent
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,9 +39,12 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.FilterListOff
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Map
@@ -58,6 +66,8 @@ import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.FloatingToolbarExitDirection
+import androidx.compose.material3.FloatingToolbarScrollBehavior
+import androidx.compose.material3.FloatingToolbarState
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -72,7 +82,7 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.ElevatedToggleButton
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -82,6 +92,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,10 +103,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,6 +126,7 @@ import com.wayfare.app.AppContainer
 import com.wayfare.app.core.Category
 import com.wayfare.app.core.Expense
 import com.wayfare.app.core.PlanItem
+import com.wayfare.app.core.PlanRun
 import com.wayfare.app.core.SyncState
 import com.wayfare.app.core.Trip
 import com.wayfare.app.core.TripMember
@@ -113,6 +135,7 @@ import com.wayfare.app.core.budgetSummary
 import com.wayfare.app.core.dateRange
 import com.wayfare.app.core.dayLabel
 import com.wayfare.app.core.defaultPlanDate
+import com.wayfare.app.core.foldPlanDays
 import com.wayfare.app.core.layoutPlan
 import com.wayfare.app.core.money
 import com.wayfare.app.core.nextEntryKey
@@ -120,6 +143,7 @@ import com.wayfare.app.core.tripPhase
 import com.wayfare.app.feature.TripDetailUiState
 import com.wayfare.app.feature.TripDetailViewModel
 import com.wayfare.app.feature.TripView
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -161,16 +185,13 @@ fun TripDetailScreen(
         val appBarScroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
         val toolbarScroll = FloatingToolbarDefaults.exitAlwaysScrollBehavior(exitDirection = FloatingToolbarExitDirection.Bottom)
         Scaffold(
-            modifier = Modifier.nestedScroll(appBarScroll.nestedScrollConnection).nestedScroll(toolbarScroll),
             containerColor = MaterialTheme.colorScheme.surface,
             topBar = {
                 LargeFlexibleTopAppBar(
                     title = { Text(trip?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    // Where, or failing that when; the hero below carries the rest.
                     subtitle = {
-                        Text(
-                            trip?.let { listOf(dateRange(it.startDate, it.endDate), phaseLabel(it)).distinct().joinToString(" · ") }.orEmpty(),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                        Text(trip?.let(::tripSubtitle).orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
                     navigationIcon = {
                         FilledTonalIconButton(onClick = onBack, Modifier.padding(start = 8.dp)) {
@@ -249,24 +270,30 @@ fun TripDetailScreen(
                             )
                         },
                     ) {
-                        TripDetailContent(
-                            trip = trip,
-                            state = state,
-                            viewModel = viewModel,
-                            // Clear of the floating toolbar and the gesture bar.
-                            bottomPadding = insets.calculateBottomPadding() + 104.dp,
-                            onSetBudget = { showEditTrip = true },
-                            isOwner = trip.ownerId == accountId,
-                            onAddPlanItem = { date -> openPlanItem(null, date) },
-                            onOpenPlanItem = { item -> openPlanItem(item, item.startDate) },
-                            onOpenExpense = { expense ->
-                                when {
-                                    expense.syncState != SyncState.Synced -> unsyncedExpense = expense
-                                    expense.userId == accountId -> { editingExpense = expense; showExpense = true }
-                                    else -> readOnlyExpense = expense
-                                }
-                            },
-                        )
+                        // The bars listen inside pull-to-refresh, so a drag back down
+                        // re-expands them before it can start a refresh.
+                        Box(Modifier.nestedScroll(appBarScroll.nestedScrollConnection).nestedScroll(toolbarScroll)) {
+                            TripDetailContent(
+                                trip = trip,
+                                state = state,
+                                viewModel = viewModel,
+                                // Clear of the floating toolbar and the gesture bar.
+                                bottomPadding = insets.calculateBottomPadding() + 104.dp,
+                                toolbarScroll = toolbarScroll,
+                                onShare = { showShare = true },
+                                onSetBudget = { showEditTrip = true },
+                                isOwner = trip.ownerId == accountId,
+                                onAddPlanItem = { date -> openPlanItem(null, date) },
+                                onOpenPlanItem = { item -> openPlanItem(item, item.startDate) },
+                                onOpenExpense = { expense ->
+                                    when {
+                                        expense.syncState != SyncState.Synced -> unsyncedExpense = expense
+                                        expense.userId == accountId -> { editingExpense = expense; showExpense = true }
+                                        else -> readOnlyExpense = expense
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -346,13 +373,15 @@ private fun TripToolbar(
     view: TripView,
     onChange: (TripView) -> Unit,
     onAdd: () -> Unit,
-    scrollBehavior: androidx.compose.material3.FloatingToolbarScrollBehavior,
+    scrollBehavior: FloatingToolbarScrollBehavior,
 ) {
-    // No bar behind the switch: Plan and Budget are a connected button group,
-    // each its own tonal segment, and the add button is the one solid primary.
+    // A tonal, raised bar holds the Plan/Budget switch, so the list never shows
+    // through between the segments. The add button is the one solid primary;
+    // the chosen segment is only a container tone, so it never competes with it.
+    val haptics = LocalHapticFeedback.current
     val colors = FloatingToolbarDefaults.standardFloatingToolbarColors(
-        toolbarContainerColor = Color.Transparent,
-        toolbarContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        toolbarContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        toolbarContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         fabContainerColor = MaterialTheme.colorScheme.primary,
         fabContentColor = MaterialTheme.colorScheme.onPrimary,
     )
@@ -368,31 +397,33 @@ private fun TripToolbar(
             }
         },
         colors = colors,
-        contentPadding = PaddingValues(0.dp),
-        expandedShadowElevation = 0.dp,
+        contentPadding = PaddingValues(4.dp),
         scrollBehavior = scrollBehavior,
     ) {
         // Round on the outside, small corners where the segments meet, 2dp apart.
-        // The chosen one morphs into a full pill in the primary colour with a tick,
-        // the standard connected-group selection.
+        // The chosen one morphs into a full pill in the secondary container with
+        // a tick, the standard connected-group selection.
         Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             listOf(
                 Triple(TripView.Plan, "Plan", Icons.Outlined.Map),
                 Triple(TripView.Budget, "Budget", Icons.Outlined.AccountBalanceWallet),
             ).forEachIndexed { index, (value, label, icon) ->
                 val checked = view == value
-                ElevatedToggleButton(
+                ToggleButton(
                     checked = checked,
-                    onCheckedChange = { onChange(value) },
-                    modifier = Modifier.height(56.dp),
+                    onCheckedChange = {
+                        if (!checked) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        onChange(value)
+                    },
+                    modifier = Modifier.height(56.dp).semantics { role = Role.Tab },
                     contentPadding = PaddingValues(horizontal = 24.dp),
                     shapes = if (index == 0) ButtonGroupDefaults.connectedLeadingButtonShapes()
                     else ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        checkedContainerColor = MaterialTheme.colorScheme.primary,
-                        checkedContentColor = MaterialTheme.colorScheme.onPrimary,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ),
                 ) {
                     Icon(if (checked) Icons.Outlined.Check else icon, null, Modifier.size(18.dp))
@@ -410,6 +441,8 @@ private fun TripDetailContent(
     state: TripDetailUiState,
     viewModel: TripDetailViewModel,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    toolbarScroll: FloatingToolbarScrollBehavior,
+    onShare: () -> Unit,
     onSetBudget: () -> Unit,
     isOwner: Boolean,
     onAddPlanItem: (LocalDate?) -> Unit,
@@ -429,9 +462,12 @@ private fun TripDetailContent(
     // clears it, so a search or filter can never keep working out of sight.
     val showSearch = searchOpen || state.query.isNotBlank()
     val showFilters = filtersOpen || state.category != null || state.payerId != null
-    val listState = rememberLazyListState()
+    // Plan and Budget each keep their own place, so switching never lands
+    // halfway down the other one.
+    val planList = rememberLazyListState()
+    val budgetList = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val planning = state.view == TripView.Plan
+    val haptics = LocalHapticFeedback.current
     val layout = remember(state.planItems, trip.startDate, trip.endDate) { layoutPlan(state.planItems, trip) }
     val today = LocalDate.now()
     val todayInTrip = layout.days.firstOrNull { it.date == today && it.dayNumber != null }
@@ -439,157 +475,201 @@ private fun TripDetailContent(
     // Rows above the view's own content: the refresh error and the trip hero.
     val viewStart = (if (state.error != null) 1 else 0) + 1
 
+    fun clearFilters() {
+        searchOpen = false
+        filtersOpen = false
+        viewModel.setQuery("")
+        viewModel.setCategory(null)
+        viewModel.setPayer(null)
+    }
+
     // During the trip, open on today rather than day 1. Once per trip, after the
     // plan has loaded, so a later edit never yanks the page back.
     var scrolledToToday by rememberSaveable(trip.id) { mutableStateOf(false) }
-    LaunchedEffect(trip.id, planning, state.planLoading) {
-        if (!planning || state.planLoading || scrolledToToday) return@LaunchedEffect
+    LaunchedEffect(trip.id, state.view, state.planLoading) {
+        if (state.view != TripView.Plan || state.planLoading || scrolledToToday) return@LaunchedEffect
         scrolledToToday = true
         if (todayInTrip == null || todayInTrip.dayNumber == 1) return@LaunchedEffect
-        val dayIndex = layout.days.indexOf(todayInTrip)
+        // Quiet days fold into runs, so count rows rather than days.
+        val dayIndex = foldPlanDays(layout.days, today).indexOfFirst { it is PlanRun.Day && it.day.date == today }
         if (dayIndex < 0) return@LaunchedEffect
         val index = viewStart +
             (if (state.planError != null) 1 else 0) +
             (if (state.planItems.isEmpty() && state.planError == null) 1 else 0) +
-            (if (layout.before.isNotEmpty()) 1 + layout.before.size else 0) +
+            (if (layout.before.isNotEmpty()) 1 + foldPlanDays(layout.before, today).size else 0) +
             dayIndex
-        listState.scrollToItem(index)
+        planList.scrollToItem(index)
     }
 
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        state = listState,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        state.error?.let { item(key = "error") { Notice(it, true) } }
-        item(key = "hero") { TripHero(trip, state.members.size) }
-        if (planning) {
-            planSection(
-                layout = layout,
-                hasItems = state.planItems.isNotEmpty(),
-                loading = state.planLoading,
-                error = state.planError,
-                today = today,
-                nextKey = nextKey,
-                onRetry = viewModel::refresh,
-                onAdd = onAddPlanItem,
-                onSelect = onOpenPlanItem,
-            )
-            return@LazyColumn
-        }
-        item(key = "budget") {
-            BudgetPanel(
-                trip = trip,
-                spent = budget.spent,
-                remaining = budget.remaining,
-                availablePerDay = budget.availablePerDay,
-                daysLeft = budget.daysLeft,
-                memberCount = state.members.size,
-                isOwner = isOwner,
-                onSetBudget = onSetBudget,
-            )
-        }
-        if (counted.isNotEmpty()) item(key = "breakdown") {
-            Column {
-                SectionHeader("Spending by category")
-                CategoryBreakdown(counted, trip.currency, {
-                    viewModel.setCategory(it)
-                    filtersOpen = true
-                    // The hero, the budget panel, then this breakdown: the ledger follows.
-                    scope.launch { listState.animateScrollToItem(viewStart + 2) }
-                })
+    // The toolbar tucks away while reading down. Bring it back on a switch, and
+    // whenever the showing list is too short to scroll it back into view.
+    val activeList = if (state.view == TripView.Plan) planList else budgetList
+    val stuck by remember(activeList) {
+        derivedStateOf { !activeList.canScrollForward && !activeList.canScrollBackward }
+    }
+    val revealSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    LaunchedEffect(state.view) { revealToolbar(toolbarScroll.state, revealSpec) }
+    LaunchedEffect(stuck) { if (stuck) revealToolbar(toolbarScroll.state, revealSpec) }
+
+    val viewIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val viewOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    AnimatedContent(
+        targetState = state.view,
+        transitionSpec = { fadeIn(viewIn) togetherWith fadeOut(viewOut) },
+        label = "trip-view",
+    ) { view ->
+        val planning = view == TripView.Plan
+        val listState = if (planning) planList else budgetList
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            state.error?.let { item(key = "error") { Notice(it, true) } }
+            item(key = "hero") { TripHero(trip, state.members.size, onShare) }
+            if (planning) {
+                planSection(
+                    layout = layout,
+                    hasItems = state.planItems.isNotEmpty(),
+                    loading = state.planLoading,
+                    error = state.planError,
+                    today = today,
+                    nextKey = nextKey,
+                    onRetry = viewModel::refresh,
+                    onAdd = onAddPlanItem,
+                    onSelect = onOpenPlanItem,
+                )
+                return@LazyColumn
             }
-        }
-        item(key = "ledger") {
-            Column {
-                SectionHeader("Expenses", count = filtered.size.takeIf { it > 0 }) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        FilledTonalIconToggleButton(
-                            checked = showSearch,
-                            onCheckedChange = {
-                                if (showSearch) {
-                                    searchOpen = false
-                                    viewModel.setQuery("")
-                                } else {
-                                    searchOpen = true
-                                }
-                            },
-                        ) { Icon(Icons.Outlined.Search, if (showSearch) "Hide search" else "Show search") }
-                        FilledTonalIconToggleButton(
-                            checked = showFilters,
-                            onCheckedChange = {
-                                if (showFilters) {
-                                    filtersOpen = false
-                                    viewModel.setCategory(null)
-                                    viewModel.setPayer(null)
-                                } else {
-                                    filtersOpen = true
-                                }
-                            },
-                        ) { Icon(Icons.Outlined.FilterList, if (showFilters) "Hide filters" else "Show filters") }
+            item(key = "budget") {
+                BudgetPanel(
+                    trip = trip,
+                    spent = budget.spent,
+                    remaining = budget.remaining,
+                    availablePerDay = budget.availablePerDay,
+                    daysLeft = budget.daysLeft,
+                    memberCount = state.members.size,
+                    isOwner = isOwner,
+                    onSetBudget = onSetBudget,
+                )
+            }
+            if (counted.isNotEmpty()) item(key = "breakdown") {
+                Column {
+                    SectionHeader("Spending by category")
+                    CategoryBreakdown(counted, trip.currency, state.category) { category ->
+                        haptics.performHapticFeedback(if (category == null) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                        viewModel.setCategory(category)
+                        if (category != null) {
+                            filtersOpen = true
+                            // The hero, the budget panel, then this breakdown: the ledger follows.
+                            scope.launch { budgetList.animateScrollToItem(viewStart + 2) }
+                        }
                     }
                 }
-                AnimatedVisibility(
-                    showSearch,
-                    enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
-                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
-                ) {
-                    OutlinedTextField(
-                        state.query, viewModel::setQuery,
-                        Modifier.fillMaxWidth().padding(top = 8.dp),
-                        placeholder = { Text("Search titles and notes") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                        trailingIcon = if (state.query.isNotEmpty()) {
-                            { IconButton(onClick = { viewModel.setQuery("") }) { Icon(Icons.Outlined.Close, "Clear search") } }
-                        } else null,
-                        singleLine = true,
-                        shape = CircleShape,
+            }
+            item(key = "ledger") {
+                Column {
+                    SectionHeader("Expenses", count = filtered.size.takeIf { it > 0 }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilledTonalIconToggleButton(
+                                checked = showSearch,
+                                onCheckedChange = {
+                                    haptics.performHapticFeedback(if (showSearch) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                                    if (showSearch) {
+                                        searchOpen = false
+                                        viewModel.setQuery("")
+                                    } else {
+                                        searchOpen = true
+                                    }
+                                },
+                            ) { Icon(Icons.Outlined.Search, if (showSearch) "Hide search" else "Show search") }
+                            FilledTonalIconToggleButton(
+                                checked = showFilters,
+                                onCheckedChange = {
+                                    haptics.performHapticFeedback(if (showFilters) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                                    if (showFilters) {
+                                        filtersOpen = false
+                                        viewModel.setCategory(null)
+                                        viewModel.setPayer(null)
+                                    } else {
+                                        filtersOpen = true
+                                    }
+                                },
+                            ) { Icon(Icons.Outlined.FilterList, if (showFilters) "Hide filters" else "Show filters") }
+                        }
+                    }
+                    AnimatedVisibility(
+                        showSearch,
+                        enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+                        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+                    ) {
+                        OutlinedTextField(
+                            state.query, viewModel::setQuery,
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                            placeholder = { Text("Search titles and notes") },
+                            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                            trailingIcon = if (state.query.isNotEmpty()) {
+                                { IconButton(onClick = { viewModel.setQuery("") }) { Icon(Icons.Outlined.Close, "Clear search") } }
+                            } else null,
+                            singleLine = true,
+                            shape = CircleShape,
+                        )
+                    }
+                    AnimatedVisibility(
+                        showFilters,
+                        enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+                        exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+                    ) {
+                        FlowRow(
+                            Modifier.fillMaxWidth().padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterMenuChip(
+                                label = state.category?.label ?: "All categories",
+                                selected = state.category != null,
+                                options = listOf("All categories" to null) + Category.entries.map { it.label to it },
+                                onSelect = viewModel::setCategory,
+                            )
+                            if (state.members.size > 1) FilterMenuChip(
+                                label = state.payerId?.let(viewModel::memberName) ?: "All travellers",
+                                selected = state.payerId != null,
+                                options = listOf("All travellers" to null) + state.members.map { (it.displayName ?: "Traveller") to it.userId },
+                                onSelect = viewModel::setPayer,
+                            )
+                        }
+                    }
+                }
+            }
+            if (filtered.isEmpty()) item(key = "ledger-empty") {
+                val nothingYet = state.expenses.isEmpty()
+                EmptyState(
+                    Icons.Outlined.Payments, MaterialShapes.Cookie6Sided,
+                    title = if (nothingYet) "No expenses yet" else "Nothing matches",
+                    body = if (nothingYet) "Add the first one when it lands." else "No entries match these filters.",
+                    actions = if (nothingYet) null else {
+                        { SecondaryButton("Clear filters", icon = Icons.Outlined.FilterListOff, onClick = ::clearFilters) }
+                    },
+                )
+            }
+            days.forEach { (date, expenses) ->
+                item(key = "day-$date") {
+                    ExpenseDay(
+                        date, expenses, trip.currency,
+                        payerName = if (state.members.size > 1) viewModel::memberName else null,
+                        onOpen = onOpenExpense,
+                        modifier = Modifier.animateItem(),
                     )
                 }
-                AnimatedVisibility(
-                    showFilters,
-                    enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
-                    exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
-                ) {
-                    FlowRow(
-                        Modifier.fillMaxWidth().padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        FilterMenuChip(
-                            label = state.category?.label ?: "All categories",
-                            selected = state.category != null,
-                            options = listOf("All categories" to null) + Category.entries.map { it.label to it },
-                            onSelect = viewModel::setCategory,
-                        )
-                        if (state.members.size > 1) FilterMenuChip(
-                            label = state.payerId?.let(viewModel::memberName) ?: "All travellers",
-                            selected = state.payerId != null,
-                            options = listOf("All travellers" to null) + state.members.map { (it.displayName ?: "Traveller") to it.userId },
-                            onSelect = viewModel::setPayer,
-                        )
-                    }
-                }
-            }
-        }
-        if (filtered.isEmpty()) item(key = "ledger-empty") {
-            EmptyState(
-                Icons.Outlined.Payments, MaterialShapes.Cookie6Sided,
-                title = if (state.expenses.isEmpty()) "No expenses yet" else "Nothing matches",
-                body = if (state.expenses.isEmpty()) "Add the first one when it lands." else "No entries match these filters.",
-            )
-        }
-        days.forEach { (date, expenses) ->
-            item(key = "day-$date") {
-                ExpenseDay(
-                    date, expenses, trip.currency,
-                    payerName = if (state.members.size > 1) viewModel::memberName else null,
-                    onOpen = onOpenExpense,
-                    modifier = Modifier.animateItem(),
-                )
             }
         }
     }
+}
+
+/** Slides the floating toolbar back into view on the motion scheme's spring. */
+private suspend fun revealToolbar(state: FloatingToolbarState, spec: androidx.compose.animation.core.AnimationSpec<Float>) {
+    if (state.offset == 0f) return
+    animate(state.offset, 0f, animationSpec = spec) { value, _ -> state.offset = value }
 }
 
 /** Splits a list into runs of neighbours that share a key, keeping order. */
@@ -603,14 +683,20 @@ private fun <T, K> List<T>.groupConsecutiveBy(key: (T) -> K): List<Pair<K, List<
     return out
 }
 
+/** The top bar's second line: where the trip goes, or when when it has no place yet. */
+private fun tripSubtitle(trip: Trip): String =
+    trip.destination?.trim()?.ifEmpty { null } ?: dateRange(trip.startDate, trip.endDate)
+
 /**
- * Where and when, set beside the stamp. During the trip a wave runs along the
- * bottom as far as the trip has gone.
+ * When, and how far along, set beside the stamp — whatever the top bar's
+ * subtitle hasn't already said. During the trip a wave runs along the bottom
+ * as far as the trip has gone. Who is on the trip is a pill that opens sharing.
  */
 @Composable
-private fun TripHero(trip: Trip, memberCount: Int) {
-    val destination = trip.destination?.trim().orEmpty()
+private fun TripHero(trip: Trip, memberCount: Int, onShare: () -> Unit) {
     val phase = tripPhase(trip)
+    val subtitle = tripSubtitle(trip)
+    val lines = listOf(phaseLabel(trip), dateRange(trip.startDate, trip.endDate)).distinct().filter { it != subtitle }
     Surface(
         shape = MaterialTheme.shapes.extraLargeIncreased,
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -619,32 +705,45 @@ private fun TripHero(trip: Trip, memberCount: Int) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Stamp(trip)
                 Column(Modifier.padding(start = 20.dp).weight(1f)) {
-                    Overline(phaseLabel(trip), color = MaterialTheme.colorScheme.primary)
-                    Text(
-                        destination.ifEmpty { dateRange(trip.startDate, trip.endDate) },
-                        Modifier.padding(top = 4.dp),
-                        style = MaterialTheme.typography.headlineSmallEmphasized,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (destination.isNotEmpty()) Text(
-                        dateRange(trip.startDate, trip.endDate),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.Group, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (lines.size > 1) Overline(lines.first(), color = MaterialTheme.colorScheme.primary)
+                    lines.lastOrNull()?.let {
                         Text(
-                            if (memberCount <= 1) "Just you" else "$memberCount travellers",
-                            Modifier.padding(start = 6.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelLarge,
+                            it,
+                            Modifier.padding(top = if (lines.size > 1) 4.dp else 0.dp),
+                            style = MaterialTheme.typography.headlineSmallEmphasized,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    TravellersPill(memberCount, onShare, Modifier.padding(top = 12.dp))
                 }
             }
             if (phase is TripPhase.Active) LinearWavyProgressIndicator(
                 progress = { (phase.day.toFloat() / phase.total.coerceAtLeast(1)).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+            )
+        }
+    }
+}
+
+/** "Just you" or "4 travellers" as a tonal pill; tapping it opens the share sheet. */
+@Composable
+private fun TravellersPill(memberCount: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Row(
+            Modifier.padding(start = 10.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Group, null, Modifier.size(18.dp))
+            Text(
+                if (memberCount <= 1) "Just you" else "$memberCount travellers",
+                Modifier.padding(start = 6.dp),
+                style = MaterialTheme.typography.labelLargeEmphasized,
             )
         }
     }
@@ -683,7 +782,7 @@ private fun BudgetPanel(
             Text(
                 money(if (showBalance) remaining.abs() else spent, trip.currency),
                 maxLines = 1,
-                style = MaterialTheme.typography.displayMediumEmphasized,
+                style = MaterialTheme.typography.displayMediumEmphasized.tabular(),
                 autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 45.sp),
             )
             if (hasBudget) {
@@ -692,7 +791,7 @@ private fun BudgetPanel(
                     else "${money(spent, trip.currency)} spent of ${money(trip.budget, trip.currency)}",
                     Modifier.padding(top = 4.dp),
                     color = content.copy(alpha = .8f),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.tabular(),
                 )
                 BudgetMeter(
                     spent, trip.budget, Modifier.padding(top = 14.dp),
@@ -728,25 +827,30 @@ private fun StatTile(value: String, label: String, modifier: Modifier = Modifier
             .background(MaterialTheme.colorScheme.surface.copy(alpha = .55f))
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
-        Text(value, maxLines = 1, style = MaterialTheme.typography.titleLargeEmphasized, autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 22.sp))
+        Text(value, maxLines = 1, style = MaterialTheme.typography.titleLargeEmphasized.tabular(), autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 22.sp))
         Text(label, style = MaterialTheme.typography.bodySmall, maxLines = 2)
     }
 }
 
 /**
  * A bar per category: its glyph in its own shape, its share and amount, and a
- * thick rounded bar sized to its share. Tapping one filters the ledger to it.
+ * thick rounded bar sized to its share. Tapping one filters the ledger to it;
+ * the filtered one is lifted into the secondary container, and tapping it
+ * again clears the filter. Bars grow to their share on the spatial spring.
  */
 @Composable
 private fun CategoryBreakdown(
     expenses: List<Expense>,
     currency: String,
-    onSelect: (Category) -> Unit,
+    selected: Category?,
+    onSelect: (Category?) -> Unit,
 ) {
     val largeText = LocalDensity.current.fontScale > 1.3f
     val total = expenses.fold(BigDecimal.ZERO) { sum, item -> sum + item.amount }
     val groups = expenses.groupBy(Expense::category).mapValues { (_, rows) -> rows.fold(BigDecimal.ZERO) { sum, item -> sum + item.amount } }
         .toList().sortedByDescending { it.second }
+    val barSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val still = reducedMotion()
     Column(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.extraLarge)
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
@@ -755,20 +859,35 @@ private fun CategoryBreakdown(
         groups.forEach { (category, amount) ->
             val percent = if (total.signum() == 0) 0 else amount.multiply(BigDecimal(100)).divide(total, 0, RoundingMode.HALF_UP).toInt()
             val share = if (total.signum() == 0) 0f else amount.divide(total, 4, RoundingMode.HALF_UP).toFloat()
+            val bar = remember(category) { Animatable(if (still) share else 0f) }
+            LaunchedEffect(share) { if (still) bar.snapTo(share) else bar.animateTo(share, barSpec) }
+            val isSelected = category == selected
             Column(
                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)
-                    .clickable(onClickLabel = "Show ${category.label} expenses") { onSelect(category) }
+                    .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .clickable(
+                        onClickLabel = if (isSelected) "Show all expenses" else "Show ${category.label} expenses",
+                    ) { onSelect(if (isSelected) null else category) }
+                    .semantics { this.selected = isSelected }
                     .padding(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ShapedIcon(categoryIcon(category), categoryShape(category))
+                    ShapedIcon(
+                        categoryIcon(category), categoryShape(category),
+                        containerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(category.label, style = MaterialTheme.typography.titleMedium)
-                        if (largeText) Text("${money(amount, currency)} · $percent%", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        if (largeText) Text(
+                            "${money(amount, currency)} · $percent%",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium.tabular(),
+                        )
                     }
                     if (!largeText) {
-                        Text("$percent%", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        Text(money(amount, currency), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMediumEmphasized)
+                        Text("$percent%", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium.tabular())
+                        Text(money(amount, currency), Modifier.padding(start = 12.dp), style = MaterialTheme.typography.titleMediumEmphasized.tabular())
                     }
                 }
                 Box(
@@ -776,7 +895,7 @@ private fun CategoryBreakdown(
                         .clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 ) {
                     Box(
-                        Modifier.widthIn(min = 10.dp).fillMaxWidth(share).fillMaxHeight()
+                        Modifier.widthIn(min = 10.dp).fillMaxWidth(bar.value.coerceIn(0f, 1f)).fillMaxHeight()
                             .clip(CircleShape).background(MaterialTheme.colorScheme.primary),
                     )
                 }
@@ -796,13 +915,26 @@ private fun ExpenseDay(
     modifier: Modifier = Modifier,
 ) {
     val largeText = LocalDensity.current.fontScale > 1.3f
+    // Failed entries aren't in any total, so they aren't in the day's either.
+    val subtotal = expenses.filter { it.syncState != SyncState.Failed }.fold(BigDecimal.ZERO) { sum, item -> sum + item.amount }
     Column(modifier) {
-        Text(
-            dayLabel(date),
-            Modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() },
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelLargeEmphasized,
-        )
+        Row(
+            Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                dayLabel(date),
+                Modifier.weight(1f).semantics { heading() },
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLargeEmphasized,
+            )
+            Text(
+                money(subtotal, currency),
+                Modifier.semantics { contentDescription = "Day total ${money(subtotal, currency)}" },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelLargeEmphasized.tabular(),
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             expenses.forEachIndexed { index, expense ->
                 val meta = listOfNotNull(expense.category.label, payerName?.invoke(expense.userId)).joinToString(" · ")
@@ -820,7 +952,7 @@ private fun ExpenseDay(
                         Column {
                             Text(meta, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (largeText) {
-                                Text(money(expense.amount, currency), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMediumEmphasized)
+                                Text(money(expense.amount, currency), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMediumEmphasized.tabular())
                                 SyncBadge(expense.syncState)
                             }
                         }
@@ -828,7 +960,7 @@ private fun ExpenseDay(
                     trailingContent = if (!largeText) {
                         {
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(money(expense.amount, currency), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMediumEmphasized)
+                                Text(money(expense.amount, currency), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMediumEmphasized.tabular())
                                 SyncBadge(expense.syncState)
                             }
                         }
@@ -850,6 +982,7 @@ private fun ExpenseDay(
 @Composable
 private fun <T> FilterMenuChip(label: String, selected: Boolean, options: List<Pair<String, T>>, onSelect: (T) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     Box {
         FilterChip(
             selected = selected,
@@ -859,7 +992,13 @@ private fun <T> FilterMenuChip(label: String, selected: Boolean, options: List<P
             shape = MaterialTheme.shapes.small,
         )
         DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
-            options.forEach { (text, value) -> DropdownMenuItem(text = { Text(text) }, onClick = { onSelect(value); open = false }) }
+            options.forEach { (text, value) ->
+                DropdownMenuItem(text = { Text(text) }, onClick = {
+                    haptics.performHapticFeedback(if (value == null) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                    onSelect(value)
+                    open = false
+                })
+            }
         }
     }
 }
@@ -874,7 +1013,10 @@ private fun ShareTripSheet(
     onLeave: suspend () -> Result<*>,
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboard.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    var copied by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<TripMember?>(null) }
     var leaving by remember { mutableStateOf(false) }
@@ -892,11 +1034,46 @@ private fun ShareTripSheet(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Overline("Invite code", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                Text(
-                    code, Modifier.padding(vertical = 10.dp),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    style = MaterialTheme.typography.displaySmallEmphasized.copy(letterSpacing = 6.sp),
-                )
+                // Tap the code to copy it; the hint underneath confirms, then resets.
+                Column(
+                    Modifier.padding(vertical = 4.dp).clip(MaterialTheme.shapes.large)
+                        .clickable(onClickLabel = "Copy invite code") {
+                            scope.launch {
+                                clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Invite code", code)))
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                copied = true
+                                delay(2_000)
+                                copied = false
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        code,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.displaySmallEmphasized.copy(letterSpacing = 6.sp),
+                    )
+                    val fade = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                    AnimatedContent(
+                        targetState = copied,
+                        transitionSpec = { fadeIn(fade) togetherWith fadeOut(fade) },
+                        label = "copied",
+                    ) { done ->
+                        Row(
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(if (done) Icons.Outlined.Done else Icons.Outlined.ContentCopy, null, Modifier.size(16.dp))
+                            Text(
+                                if (done) "Copied" else "Tap to copy",
+                                Modifier.padding(start = 6.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 PrimaryButton("Share invite link", Modifier.fillMaxWidth(), icon = Icons.Outlined.Share) {
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"

@@ -148,12 +148,17 @@ fun rememberSpin(periodMillis: Int = 12_000): () -> Float {
 
 /** The plane in a seven-sided cookie: the app's mark wherever there is room for one. */
 @Composable
-fun BrandMark(modifier: Modifier = Modifier, size: Dp = 40.dp) {
+fun BrandMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
+    contentColor: Color = MaterialTheme.colorScheme.onPrimary,
+) {
     ShapedIcon(
         Icons.Outlined.FlightTakeoff, MaterialShapes.Cookie9Sided, modifier,
         size = size, iconSize = size * 0.5f,
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
+        containerColor = containerColor,
+        contentColor = contentColor,
     )
 }
 

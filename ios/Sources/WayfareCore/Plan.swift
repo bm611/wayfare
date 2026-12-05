@@ -275,6 +275,53 @@ public func layoutPlan(_ items: [PlanItem], startDate start: String?, endDate en
   return PlanLayout(before: [], days: dated.map { day($0, nil) }, after: [], unscheduled: unscheduled)
 }
 
+/// What the page draws for a run of days, as `PlanRun` in `src/lib/plan.ts`.
+public enum PlanRun: Equatable, Identifiable, Sendable {
+  /// A day with something happening on it.
+  case day(PlanDay)
+  /// Consecutive days with nothing new on them, oldest first.
+  case quiet(days: [PlanDay], carrying: [PlanItem])
+
+  public var id: String {
+    switch self {
+    case .day(let day): day.date
+    case .quiet(let days, _): "quiet-\(days.first?.date ?? "")"
+    }
+  }
+}
+
+/// Folds the quiet days of a long trip so the page isn't a wall of empty days
+/// and "Night 6 of 14". A day is quiet when nothing starts or ends on it: it is
+/// empty, or a stay or tour is only carrying on through it. Consecutive quiet
+/// days with the same things carrying on become one run. Today is never folded,
+/// so the page can still open on it.
+public func foldPlanDays(_ days: [PlanDay], today: String) -> [PlanRun] {
+  var runs: [PlanRun] = []
+  for day in days {
+    let isQuiet = day.date != today && day.entries.allSatisfy { $0.role == .middle }
+    guard isQuiet else {
+      runs.append(.day(day))
+      continue
+    }
+    let carrying = day.entries.map(\.item)
+    if case .quiet(let previous, let held)? = runs.last, let last = previous.last,
+      PlanDate.addDays(last.date, 1) == day.date, held.map(\.id) == carrying.map(\.id)
+    {
+      runs[runs.count - 1] = .quiet(days: previous + [day], carrying: held)
+    } else {
+      runs.append(.quiet(days: [day], carrying: carrying))
+    }
+  }
+  return runs
+}
+
+/// The second line of a quiet run: "Nothing planned", "Staying at Hotel Avenida".
+public func quietSummary(_ carrying: [PlanItem]) -> String {
+  if carrying.isEmpty { return "Nothing planned" }
+  return carrying.map { $0.kind == .stays ? "Staying at \($0.title)" : $0.title }
+    .joined(separator: " · ")
+}
+
 /// Within a day: things at a set time in time order, then things with no time,
 /// then the stays and tours carrying on from yesterday, which are the backdrop
 /// to the day rather than events in it.

@@ -129,6 +129,40 @@ private func summary(_ day: PlanDay) -> [String] {
   #expect(plan.before.count + plan.days.count + plan.after.count <= 3)
 }
 
+private func shape(_ runs: [PlanRun]) -> [String] {
+  runs.map { run in
+    switch run {
+    case .day(let day): "\(day.dayNumber ?? 0)"
+    case .quiet(let days, let carrying):
+      "\(days.first?.dayNumber ?? 0)-\(days.last?.dayNumber ?? 0):\(quietSummary(carrying))"
+    }
+  }
+}
+
+@Test func quietDaysFoldIntoRunsAndBusyDaysStayWhole() {
+  let stay = item(kind: .stays, title: "Hotel", startDate: "2026-09-02", endDate: "2026-09-09")
+  let tour = item(title: "Tour", startDate: "2026-09-05")
+  let days = layout([stay, tour], "2026-09-01", "2026-09-20").days
+  #expect(shape(foldPlanDays(days, today: "2026-01-01")) == [
+    "1-1:Nothing planned", "2", "3-4:Staying at Hotel", "5", "6-8:Staying at Hotel", "9",
+    "10-20:Nothing planned",
+  ])
+}
+
+@Test func todayIsNeverFoldedAndFoldingNeedsConsecutiveDates() {
+  let days = layout([], "2026-09-01", "2026-09-10").days
+  #expect(shape(foldPlanDays(days, today: "2026-09-04")) == ["1-3:Nothing planned", "4", "5-10:Nothing planned"])
+
+  let apart = layout(
+    [item(startDate: "2026-08-01", endDate: "2026-08-03"), item(startDate: "2026-08-20")],
+    "2026-09-01", "2026-09-10")
+  #expect(apart.before.count == 4)
+  let kinds = foldPlanDays(apart.before, today: "2026-01-01").map { run -> String in
+    if case .day = run { return "day" } else { return "quiet" }
+  }
+  #expect(kinds == ["day", "quiet", "day", "day"])
+}
+
 @Test func nextUpIsTheFirstTimedEntryStillToComeToday() {
   let day = "2026-09-05"
   let days = layout([

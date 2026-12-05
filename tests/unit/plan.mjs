@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addDays, daysBetween, draftToRow, entryWhen, itemToDraft, layoutPlan, nextEntryId, validatePlanDraft,
+  addDays, daysBetween, draftToRow, entryWhen, foldPlanDays, itemToDraft, layoutPlan, nextEntryId, quietSummary,
+  validatePlanDraft,
 } from '../../src/lib/plan.ts';
 
 let seq = 0;
@@ -146,4 +147,27 @@ test('date arithmetic ignores the device time zone', () => {
   assert.equal(addDays('2026-03-28', 2), '2026-03-30');
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(daysBetween('2026-10-24', '2026-10-27'), 3);
+});
+
+test('quiet days fold into runs; days with something starting or ending stay whole', () => {
+  const long = { start_date: '2026-09-01', end_date: '2026-09-20' };
+  const stay = item({ kind: 'stays', title: 'Hotel', start_date: '2026-09-02', end_date: '2026-09-09' });
+  const tour = item({ title: 'Tour', start_date: '2026-09-05' });
+  const runs = foldPlanDays(layoutPlan([stay, tour], long).days, '2026-01-01');
+  const shape = runs.map((run) => run.kind === 'day'
+    ? run.day.dayNumber
+    : `${run.days[0].dayNumber}-${run.days.at(-1).dayNumber}:${quietSummary(run.carrying)}`);
+  assert.deepEqual(shape, [
+    '1-1:Nothing planned', 2, '3-4:Staying at Hotel', 5, '6-8:Staying at Hotel', 9, '10-20:Nothing planned',
+  ]);
+});
+
+test('today is never folded away, and folding needs consecutive dates', () => {
+  const long = { start_date: '2026-09-01', end_date: '2026-09-10' };
+  const runs = foldPlanDays(layoutPlan([], long).days, '2026-09-04');
+  assert.deepEqual(runs.map((run) => run.kind === 'day' ? run.day.date : run.days.length), [3, '2026-09-04', 6]);
+
+  const apart = layoutPlan([item({ start_date: '2026-08-01', end_date: '2026-08-03' }), item({ start_date: '2026-08-20' })], long);
+  assert.equal(apart.before.length, 4);
+  assert.deepEqual(foldPlanDays(apart.before, '2026-01-01').map((run) => run.kind), ['day', 'quiet', 'day', 'day']);
 });

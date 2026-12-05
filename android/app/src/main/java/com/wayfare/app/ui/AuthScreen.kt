@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -44,9 +45,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.wayfare.app.AppContainer
 import com.wayfare.app.R
@@ -78,6 +79,22 @@ fun AuthScreen(state: AuthUiState, viewModel: AuthViewModel, container: AppConta
         mode = next
         fieldErrors = emptyMap()
         viewModel.clearNotice()
+    }
+
+    // The button and the keyboard's Done key both send the form.
+    fun submit() {
+        if (state.busy) return
+        fieldErrors = when {
+            !email.contains("@") -> mapOf("email" to "Enter a valid email address.")
+            mode == AuthMode.SignUp && name.isBlank() -> mapOf("name" to "Enter the name your travel companions will see.")
+            mode != AuthMode.Reset && password.length < 6 -> mapOf("password" to "Use a password of at least six characters.")
+            else -> emptyMap()
+        }
+        if (fieldErrors.isEmpty()) when (mode) {
+            AuthMode.SignIn -> viewModel.signIn(email, password)
+            AuthMode.SignUp -> viewModel.signUp(name, email, password)
+            AuthMode.Reset -> viewModel.requestReset(email)
+        }
     }
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
@@ -165,12 +182,13 @@ fun AuthScreen(state: AuthUiState, viewModel: AuthViewModel, container: AppConta
                     WayfareInput(
                         email, { email = it; fieldErrors = fieldErrors - "email" }, "Email", error = fieldErrors["email"],
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = if (mode == AuthMode.Reset) ImeAction.Done else ImeAction.Next),
+                        keyboardActions = KeyboardActions(onDone = { submit() }),
                     )
                     if (mode != AuthMode.Reset) {
-                        WayfareInput(
+                        PasswordInput(
                             password, { password = it; fieldErrors = fieldErrors - "password" }, "Password", error = fieldErrors["password"],
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                            imeAction = ImeAction.Done,
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
                         )
                     }
 
@@ -185,19 +203,8 @@ fun AuthScreen(state: AuthUiState, viewModel: AuthViewModel, container: AppConta
                         },
                         modifier = Modifier.fillMaxWidth(),
                         busy = state.busy,
-                    ) {
-                        fieldErrors = when {
-                            !email.contains("@") -> mapOf("email" to "Enter a valid email address.")
-                            mode == AuthMode.SignUp && name.isBlank() -> mapOf("name" to "Enter the name your travel companions will see.")
-                            mode != AuthMode.Reset && password.length < 6 -> mapOf("password" to "Use a password of at least six characters.")
-                            else -> emptyMap()
-                        }
-                        if (fieldErrors.isEmpty()) when (mode) {
-                            AuthMode.SignIn -> viewModel.signIn(email, password)
-                            AuthMode.SignUp -> viewModel.signUp(name, email, password)
-                            AuthMode.Reset -> viewModel.requestReset(email)
-                        }
-                    }
+                        onClick = ::submit,
+                    )
 
                     if (mode == AuthMode.SignIn) {
                         TextButton(
@@ -235,7 +242,7 @@ private fun ModeSwitch(mode: AuthMode, onChange: (AuthMode) -> Unit) {
                 shapes = if (index == 0) ButtonGroupDefaults.connectedLeadingButtonShapes()
                 else ButtonGroupDefaults.connectedTrailingButtonShapes(),
             ) {
-                Text(label, maxLines = 1)
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -246,6 +253,15 @@ fun RecoveryScreen(state: AuthUiState, viewModel: AuthViewModel) {
     var password by rememberSaveable { mutableStateOf("") }
     var confirmation by rememberSaveable { mutableStateOf("") }
     var fieldErrors by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    fun submit() {
+        if (state.busy) return
+        fieldErrors = when {
+            password.length < 6 -> mapOf("password" to "Use a password of at least six characters.")
+            password != confirmation -> mapOf("confirmation" to "Those passwords do not match.")
+            else -> emptyMap()
+        }
+        if (fieldErrors.isEmpty()) viewModel.updatePassword(password)
+    }
     Column(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding()
             .verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
@@ -264,24 +280,17 @@ fun RecoveryScreen(state: AuthUiState, viewModel: AuthViewModel) {
             style = MaterialTheme.typography.bodyLarge,
         )
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            WayfareInput(
+            PasswordInput(
                 password, { password = it; fieldErrors = fieldErrors - "password" }, "New password", error = fieldErrors["password"],
-                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
-            WayfareInput(
+            PasswordInput(
                 confirmation, { confirmation = it; fieldErrors = fieldErrors - "confirmation" }, "Confirm password",
-                error = fieldErrors["confirmation"], visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                error = fieldErrors["confirmation"],
+                imeAction = ImeAction.Done,
+                keyboardActions = KeyboardActions(onDone = { submit() }),
             )
             state.error?.let { Notice(it, true) }
-            PrimaryButton("Save password", Modifier.fillMaxWidth(), state.busy) {
-                fieldErrors = when {
-                    password.length < 6 -> mapOf("password" to "Use a password of at least six characters.")
-                    password != confirmation -> mapOf("confirmation" to "Those passwords do not match.")
-                    else -> emptyMap()
-                }
-                if (fieldErrors.isEmpty()) viewModel.updatePassword(password)
-            }
+            PrimaryButton("Save password", Modifier.fillMaxWidth(), state.busy, onClick = ::submit)
             TextButton(
                 onClick = viewModel::cancelRecovery,
                 shapes = ButtonDefaults.shapes(),

@@ -103,13 +103,23 @@ struct PlanSection: View {
     .surface(radius: Radius.group)
   }
 
+  /// Quiet stretches of a long trip fold into one row each, so only the days
+  /// with something happening take up room. Today is never folded, so its
+  /// anchor is always there to scroll to.
   @ViewBuilder
   private func days(_ days: [PlanDay], today: String, next: String?) -> some View {
-    ForEach(days) { day in
-      DaySection(
-        day: day, tint: trip.tint, isToday: day.date == today, next: day.date == today ? next : nil,
-        onAdd: { onAdd(day.date) }, onSelect: onSelect
-      ).id(Self.anchor(day.date))
+    ForEach(foldPlanDays(days, today: today)) { run in
+      switch run {
+      case .day(let day):
+        DaySection(
+          day: day, tint: trip.tint, isToday: day.date == today, next: day.date == today ? next : nil,
+          onAdd: { onAdd(day.date) }, onSelect: onSelect
+        ).id(Self.anchor(day.date))
+      case .quiet(let days, let carrying):
+        QuietRun(days: days, summary: quietSummary(carrying)) {
+          if let first = days.first { onAdd(first.date) }
+        }
+      }
     }
   }
 
@@ -125,6 +135,75 @@ struct PlanSection: View {
       }
       VStack(alignment: .leading, spacing: 16) { content() }
     }
+  }
+}
+
+/// "Sat, Sep 5"
+private func longDay(_ iso: String) -> String {
+  guard let date = Day.date(iso) else { return iso }
+  let formatter = DateFormatter()
+  formatter.locale = Locale(identifier: "en_US_POSIX")
+  formatter.dateFormat = "EEE, MMM d"
+  return formatter.string(from: date)
+}
+
+/// "Sep 7 – 12", or "Sep 28 – Oct 3" across a month.
+private func dayRange(_ from: String, _ to: String) -> String {
+  guard let a = Day.date(from), let b = Day.date(to) else { return "\(from) – \(to)" }
+  let formatter = DateFormatter()
+  formatter.locale = Locale(identifier: "en_US_POSIX")
+  formatter.dateFormat = "MMM d"
+  let start = formatter.string(from: a)
+  formatter.dateFormat = from.prefix(7) == to.prefix(7) ? "d" : "MMM d"
+  return "\(start) – \(formatter.string(from: b))"
+}
+
+/// A stretch of days with nothing new on them, as one quiet row: "Days 4–9 ·
+/// Sep 7 – 12" over "Staying at Hotel Avenida". Tapping it adds to its first day.
+private struct QuietRun: View {
+  let days: [PlanDay]
+  let summary: String
+  let onAdd: () -> Void
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  var body: some View {
+    let first = days.first
+    let last = days.last
+    let single = days.count == 1
+    let numbers: String? = {
+      guard let a = first?.dayNumber, let b = last?.dayNumber else { return nil }
+      return single ? "Day \(a)" : "Days \(a)–\(b)"
+    }()
+    let dates: String = {
+      guard let first, let last else { return "" }
+      return single ? longDay(first.date) : dayRange(first.date, last.date)
+    }()
+    let shape = RoundedRectangle(cornerRadius: Radius.group, style: .continuous)
+
+    return Button(action: onAdd) {
+      HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 2) {
+          HStack(alignment: .firstTextBaseline, spacing: 0) {
+            if let numbers { Text("\(numbers) · ").foregroundStyle(Palette.ink) }
+            Text(dates).foregroundStyle(Palette.ash)
+          }
+          Text(summary).typeStyle(.bodyMedium).foregroundStyle(Palette.mute)
+            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+        }
+        .typeStyle(.bodyLarge)
+        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+        Spacer(minLength: 8)
+        Image(systemName: "plus").font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(Palette.ash)
+      }
+      .padding(.horizontal, 16).padding(.vertical, 12)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .contentShape(shape)
+      .overlay { shape.strokeBorder(Palette.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
+    }
+    .buttonStyle(.plain)
+    .accessibilityElement(children: .combine)
+    .accessibilityHint(first.map { "Add to \(longDay($0.date))" } ?? "")
   }
 }
 

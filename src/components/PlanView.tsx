@@ -6,13 +6,21 @@ import { EmptyState, ErrorNote, ExpenseRowSkeleton } from "./States";
 import { CATEGORIES } from "../lib/categories";
 import { cx } from "../lib/cx";
 import { parseDay, todayISO } from "../lib/format";
-import { entryWhen, layoutPlan, nextEntryId } from "../lib/plan";
+import { entryWhen, foldPlanDays, layoutPlan, nextEntryId, quietSummary } from "../lib/plan";
 import type { PlanDay, PlanEntry } from "../lib/plan";
 import type { PlanItem, Trip } from "../lib/types";
 
 /** "Sat, Sep 5" */
 function longDay(iso: string) {
   return parseDay(iso).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
+/** "Sep 7 – 12", or "Sep 28 – Oct 3" across a month. */
+function dayRange(from: string, to: string) {
+  const a = parseDay(from);
+  const b = parseDay(to);
+  const month = (d: Date) => d.toLocaleDateString("en-US", { month: "short" });
+  return `${month(a)} ${a.getDate()} – ${month(a) === month(b) && a.getFullYear() === b.getFullYear() ? "" : `${month(b)} `}${b.getDate()}`;
 }
 
 function nowHHMM() {
@@ -64,10 +72,15 @@ export function PlanView({
     );
   }
 
-  const renderDays = (days: PlanDay[]) => days.map((day) => (
-    <DaySection key={day.date} day={day} isToday={day.date === today} next={day.date === today ? next : null}
-      onAdd={onAdd} onSelect={onSelect} />
-  ));
+  // Quiet stretches of a long trip fold into one line each, so only the days
+  // with something happening take up room.
+  const renderDays = (days: PlanDay[]) => foldPlanDays(days, today).map((run) =>
+    run.kind === "day" ? (
+      <DaySection key={run.day.date} day={run.day} isToday={run.day.date === today}
+        next={run.day.date === today ? next : null} onAdd={onAdd} onSelect={onSelect} />
+    ) : (
+      <QuietRun key={`quiet-${run.days[0].date}`} days={run.days} summary={quietSummary(run.carrying)} onAdd={onAdd} />
+    ));
 
   return (
     <div className="flex flex-col gap-7">
@@ -166,6 +179,38 @@ function DaySection({
         </ul>
       )}
     </section>
+  );
+}
+
+/**
+ * A stretch of days with nothing new on them, as one quiet line: "Days 4–9 ·
+ * Sep 7 – 12" over "Staying at Hotel Avenida". Tapping it adds to its first day.
+ */
+function QuietRun({ days, summary, onAdd }: { days: PlanDay[]; summary: string; onAdd: (date: string) => void }) {
+  const first = days[0];
+  const last = days[days.length - 1];
+  const single = days.length === 1;
+  const numbers = first.dayNumber === null || last.dayNumber === null
+    ? null
+    : single ? `Day ${first.dayNumber}` : `Days ${first.dayNumber}–${last.dayNumber}`;
+  const dates = single ? longDay(first.date) : dayRange(first.date, last.date);
+  return (
+    <button
+      type="button"
+      onClick={() => onAdd(first.date)}
+      aria-label={`${[numbers, dates, summary].filter(Boolean).join(", ")}. Add to ${longDay(first.date)}`}
+      className="press flex w-full items-center gap-3 rounded-card border border-dashed border-hairline px-4 py-3 text-left"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block truncate type-body-lg text-ink">
+          {numbers && <span className="type-title">{numbers}</span>}
+          {numbers && <span className="text-ash"> · </span>}
+          <span className={cx(numbers && "text-ash")}>{dates}</span>
+        </span>
+        <span className="block truncate type-body text-mute">{summary}</span>
+      </span>
+      <Plus size={18} className="shrink-0 text-ash" aria-hidden />
+    </button>
   );
 }
 

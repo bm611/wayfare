@@ -54,6 +54,8 @@ private fun style(size: Int, line: Int, weight: Int, tracking: TextUnit = 0.sp) 
 // The M3 type scale in Manrope. Display and headline sizes tighten their tracking;
 // the emphasized set steps every role up a weight or two for hero numbers,
 // selected states and the one thing on a screen that should be read first.
+// Body copy sits at 400 so titles (600) and emphasized roles (700–800) stand
+// clear of it.
 private val WayfareTypography = Typography(
     displayLarge = style(57, 64, 600, (-1.2).sp),
     displayMedium = style(45, 52, 600, (-0.9).sp),
@@ -64,9 +66,9 @@ private val WayfareTypography = Typography(
     titleLarge = style(22, 28, 600, (-0.2).sp),
     titleMedium = style(16, 24, 600, 0.sp),
     titleSmall = style(14, 20, 600, 0.sp),
-    bodyLarge = style(16, 24, 500),
-    bodyMedium = style(14, 20, 500),
-    bodySmall = style(12, 16, 500, 0.1.sp),
+    bodyLarge = style(16, 24, 400),
+    bodyMedium = style(14, 20, 400),
+    bodySmall = style(12, 16, 400, 0.1.sp),
     labelLarge = style(14, 20, 600, 0.1.sp),
     labelMedium = style(12, 16, 600, 0.3.sp),
     labelSmall = style(11, 16, 600, 0.4.sp),
@@ -125,6 +127,12 @@ fun TripTheme(trip: Trip?, content: @Composable () -> Unit) {
     val tint = remember(trip.id) { StampStyle.of(trip.id).tint }
     ExpressiveTheme(tripColorScheme(tint, dark), content)
 }
+
+/**
+ * Figures in a column of money line up digit for digit: tabular numerals, so a
+ * changing total doesn't jitter and amounts stacked in a ledger align.
+ */
+fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 /** True when the system asks for less motion; decorative loops stand still. */
 fun reducedMotion(): Boolean = !android.animation.ValueAnimator.areAnimatorsEnabled()

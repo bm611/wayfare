@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,7 +24,10 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EditOff
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -32,6 +36,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -39,7 +44,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.TimePickerDialogDefaults
+import androidx.compose.material3.TimePickerDisplayMode
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
@@ -58,6 +67,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -65,10 +78,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wayfare.app.core.Category
@@ -403,7 +417,8 @@ internal fun FormSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
-        sheetMaxWidth = Dp.Unspecified,
+        // M3's 640dp cap: full width on a phone, a centred sheet on a tablet or in landscape.
+        sheetMaxWidth = BottomSheetDefaults.SheetMaxWidth,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.fillMaxWidth()) {
@@ -442,6 +457,7 @@ internal fun ConfirmDialog(
     destructive: Boolean = false,
     enabled: Boolean = true,
 ) {
+    val haptics = LocalHapticFeedback.current
     AlertDialog(
         onDismissRequest = { if (enabled) onDismiss() },
         icon = icon?.let { { Icon(it, null) } },
@@ -450,7 +466,11 @@ internal fun ConfirmDialog(
         text = { Text(text) },
         confirmButton = {
             TextButton(
-                onClick = onConfirm,
+                onClick = {
+                    // A firm tick under the finger for the one press that removes something.
+                    if (destructive) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onConfirm()
+                },
                 enabled = enabled,
                 shapes = ButtonDefaults.shapes(),
                 colors = if (destructive) ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error) else ButtonDefaults.textButtonColors(),
@@ -484,14 +504,22 @@ internal fun WayfareInput(
     error: String? = null,
     helper: String? = null,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     minLines: Int = 1,
     maxLines: Int = 1,
     textStyle: TextStyle? = null,
     prefix: (@Composable () -> Unit)? = null,
     leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val focus = remember { FocusRequester() }
+    // A one-line field that doesn't say otherwise moves on to the next field,
+    // so a form can be filled top to bottom without leaving the keyboard.
+    val singleLine = maxLines == 1
+    val options = if (singleLine && keyboardOptions.imeAction == ImeAction.Unspecified) {
+        keyboardOptions.copy(imeAction = ImeAction.Next)
+    } else keyboardOptions
     LaunchedEffect(error) { if (error != null) focus.requestFocus() }
     OutlinedTextField(
         value, onChange,
@@ -503,12 +531,43 @@ internal fun WayfareInput(
             helper != null -> { { Text(helper) } }
             else -> null
         },
-        singleLine = maxLines == 1, minLines = minLines, maxLines = maxLines,
-        keyboardOptions = keyboardOptions, visualTransformation = visualTransformation,
+        singleLine = singleLine, minLines = minLines, maxLines = maxLines,
+        keyboardOptions = options, keyboardActions = keyboardActions,
+        visualTransformation = visualTransformation,
         textStyle = textStyle ?: MaterialTheme.typography.bodyLarge,
         prefix = prefix,
         leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
         shape = MaterialTheme.shapes.large,
+    )
+}
+
+/** A password field with an eye to show what was typed, for checking it before sending. */
+@Composable
+internal fun PasswordInput(
+    value: String,
+    onChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    imeAction: ImeAction = ImeAction.Next,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    var visible by rememberSaveable { mutableStateOf(false) }
+    WayfareInput(
+        value, onChange, label, modifier,
+        error = error,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
+        keyboardActions = keyboardActions,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            IconButton(onClick = { visible = !visible }) {
+                Icon(
+                    if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                    if (visible) "Hide password" else "Show password",
+                )
+            }
+        },
     )
 }
 
@@ -596,7 +655,12 @@ fun DateField(label: String, value: LocalDate?, onChange: (LocalDate?) -> Unit, 
     }
 }
 
-/** A wall-clock time with no zone, picked on a 24-hour dial to match how tickets print it. */
+/**
+ * A wall-clock time with no zone, picked on a 24-hour dial to match how tickets
+ * print it. The dialog's toggle swaps the dial for typed hours and minutes,
+ * the quicker way to copy an exact departure off a ticket; a screen too short
+ * for the dial opens on typing.
+ */
 @Composable
 fun TimeField(label: String, value: LocalTime?, onChange: (LocalTime?) -> Unit, modifier: Modifier = Modifier, error: String? = null) {
     var open by remember { mutableStateOf(false) }
@@ -607,10 +671,20 @@ fun TimeField(label: String, value: LocalTime?, onChange: (LocalTime?) -> Unit, 
             initialMinute = value?.minute ?: 0,
             is24Hour = true,
         )
-        AlertDialog(
+        val windowHeight = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+        val roomForDial = windowHeight >= TimePickerDialogDefaults.MinHeightForTimePicker
+        var mode by remember { mutableStateOf(if (roomForDial) TimePickerDisplayMode.Picker else TimePickerDisplayMode.Input) }
+        TimePickerDialog(
             onDismissRequest = { open = false },
             title = { Text(label) },
-            text = { TimePicker(picker) },
+            modeToggleButton = {
+                if (roomForDial) TimePickerDialogDefaults.DisplayModeToggle(
+                    onDisplayModeChange = {
+                        mode = if (mode == TimePickerDisplayMode.Picker) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker
+                    },
+                    displayMode = mode,
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     onChange(LocalTime.of(picker.hour, picker.minute))
@@ -623,7 +697,9 @@ fun TimeField(label: String, value: LocalTime?, onChange: (LocalTime?) -> Unit, 
                     TextButton(onClick = { open = false }) { Text("Cancel") }
                 }
             },
-        )
+        ) {
+            if (mode == TimePickerDisplayMode.Picker) TimePicker(picker) else TimeInput(picker)
+        }
     }
 }
 

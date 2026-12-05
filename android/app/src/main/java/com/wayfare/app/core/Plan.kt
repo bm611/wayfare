@@ -177,6 +177,49 @@ fun layoutPlan(items: List<PlanItem>, tripStart: LocalDate?, tripEnd: LocalDate?
 
 fun layoutPlan(items: List<PlanItem>, trip: Trip): PlanLayout = layoutPlan(items, trip.startDate, trip.endDate)
 
+/** What the page draws for a run of days, as `PlanRun` in `src/lib/plan.ts`. */
+sealed interface PlanRun {
+    /** A day with something happening on it. */
+    data class Day(val day: PlanDay) : PlanRun
+
+    /** Consecutive days with nothing new on them, oldest first. */
+    data class Quiet(val days: List<PlanDay>, val carrying: List<PlanItem>) : PlanRun
+}
+
+/**
+ * Folds the quiet days of a long trip so the page isn't a wall of empty days
+ * and "Night 6 of 14". A day is quiet when nothing starts or ends on it: it is
+ * empty, or a stay or tour is only carrying on through it. Consecutive quiet
+ * days with the same things carrying on become one run. Today is never folded,
+ * so the page can still open on it.
+ */
+fun foldPlanDays(days: List<PlanDay>, today: LocalDate): List<PlanRun> {
+    val runs = mutableListOf<PlanRun>()
+    for (day in days) {
+        val isQuiet = day.date != today && day.entries.all { it.role == PlanRole.Middle }
+        if (!isQuiet) {
+            runs += PlanRun.Day(day)
+            continue
+        }
+        val carrying = day.entries.map { it.item }
+        val last = runs.lastOrNull()
+        if (
+            last is PlanRun.Quiet && last.days.last().date.plusDays(1) == day.date &&
+            last.carrying.map { it.id } == carrying.map { it.id }
+        ) {
+            runs[runs.lastIndex] = last.copy(days = last.days + day)
+        } else {
+            runs += PlanRun.Quiet(listOf(day), carrying)
+        }
+    }
+    return runs
+}
+
+/** The second line of a quiet run: "Nothing planned", "Staying at Hotel Avenida". */
+fun quietSummary(carrying: List<PlanItem>): String =
+    if (carrying.isEmpty()) "Nothing planned"
+    else carrying.joinToString(" · ") { if (it.kind == PlanKind.Stays) "Staying at ${it.title}" else it.title }
+
 /**
  * Within a day: things at a set time in time order, then things with no time,
  * then the stays and tours carrying on from yesterday, which are the backdrop

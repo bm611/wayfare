@@ -5,12 +5,15 @@ import com.wayfare.app.core.PlanDraft
 import com.wayfare.app.core.PlanItem
 import com.wayfare.app.core.PlanKind
 import com.wayfare.app.core.PlanRole
+import com.wayfare.app.core.PlanRun
 import com.wayfare.app.core.daysBetween
 import com.wayfare.app.core.entryDetail
 import com.wayfare.app.core.entryWhen
+import com.wayfare.app.core.foldPlanDays
 import com.wayfare.app.core.layoutPlan
 import com.wayfare.app.core.nextEntryKey
 import com.wayfare.app.core.parsePlanTime
+import com.wayfare.app.core.quietSummary
 import com.wayfare.app.core.toDraft
 import com.wayfare.app.core.toWrite
 import com.wayfare.app.core.validatePlanDraft
@@ -142,6 +145,43 @@ class PlanTest {
         val plan = layoutPlan(listOf(long), date("2026-01-01"), date("2030-01-01"))
         val count = plan.before.size + plan.days.size + plan.after.size
         assertTrue("drew $count days", count <= 3)
+    }
+
+    @Test fun `quiet days fold into runs, days with something starting or ending stay whole`() {
+        val stay = item("Hotel", PlanKind.Stays, startDate = "2026-09-02", endDate = "2026-09-09")
+        val tour = item("Tour", startDate = "2026-09-05")
+        val days = layoutPlan(listOf(stay, tour), date("2026-09-01"), date("2026-09-20")).days
+        val shape = foldPlanDays(days, date("2026-01-01")).map { run ->
+            when (run) {
+                is PlanRun.Day -> run.day.dayNumber.toString()
+                is PlanRun.Quiet -> "${run.days.first().dayNumber}-${run.days.last().dayNumber}:${quietSummary(run.carrying)}"
+            }
+        }
+        assertEquals(
+            listOf("1-1:Nothing planned", "2", "3-4:Staying at Hotel", "5", "6-8:Staying at Hotel", "9", "10-20:Nothing planned"),
+            shape,
+        )
+    }
+
+    @Test fun `today is never folded away, and folding needs consecutive dates`() {
+        val days = layoutPlan(emptyList(), date("2026-09-01"), date("2026-09-10")).days
+        val shape = foldPlanDays(days, date("2026-09-04")).map { run ->
+            when (run) {
+                is PlanRun.Day -> run.day.date.toString()
+                is PlanRun.Quiet -> run.days.size.toString()
+            }
+        }
+        assertEquals(listOf("3", "2026-09-04", "6"), shape)
+
+        val apart = layoutPlan(
+            listOf(item("Trip", startDate = "2026-08-01", endDate = "2026-08-03"), item("Later", startDate = "2026-08-20")),
+            date("2026-09-01"), date("2026-09-10"),
+        )
+        assertEquals(4, apart.before.size)
+        assertEquals(
+            listOf("Day", "Quiet", "Day", "Day"),
+            foldPlanDays(apart.before, date("2026-01-01")).map { it::class.simpleName },
+        )
     }
 
     @Test fun `next up is the first timed entry still to come today`() {

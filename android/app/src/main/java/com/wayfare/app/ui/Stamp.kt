@@ -1,7 +1,6 @@
 package com.wayfare.app.ui
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -88,9 +88,13 @@ fun stampLabel(trip: Trip): String =
  * trip's own angle. Mirrors the web
  * `Stamp.tsx`. Until the drawing lands it is the same stamp, empty, with its
  * rule breathing while the server draws.
+ *
+ * [matted] edges the stamp in the lowest surface tone, for the places it sits
+ * on a container close to its own tint (the trip's primary container), where
+ * the silhouette would otherwise melt into the card.
  */
 @Composable
-fun Stamp(trip: Trip, modifier: Modifier = Modifier) {
+fun Stamp(trip: Trip, modifier: Modifier = Modifier, matted: Boolean = false) {
     val style = remember(trip.id) { StampStyle.of(trip.id) }
     val dark = isSystemInDarkTheme()
     val tint = tintColor(style.tint, dark)
@@ -106,14 +110,22 @@ fun Stamp(trip: Trip, modifier: Modifier = Modifier) {
     val inner = stampShape(style.arched, 13)
 
     // Presses onto the card once, not every time the list scrolls it back in.
+    // The expressive spatial spring lets it land with a little give.
+    val still = reducedMotion()
     var pressed by rememberSaveable(trip.id) { mutableStateOf(false) }
-    val press = remember { Animatable(if (pressed) 1f else 0f) }
+    val press = remember { Animatable(if (pressed || still) 1f else 0f) }
+    val pressSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(Unit) {
-        press.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+        press.animateTo(1f, pressSpec)
         pressed = true
     }
-    val inked by animateFloatAsState(if (paths.isEmpty()) 0f else 1f, tween(360), label = "ink")
-    val breathing = if (trip.coverStatus == "pending") {
+    val inked by animateFloatAsState(
+        if (paths.isEmpty()) 0f else 1f,
+        MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "ink",
+    )
+    val mat = MaterialTheme.colorScheme.surfaceContainerLowest
+    val breathing = if (trip.coverStatus == "pending" && !still) {
         rememberInfiniteTransition(label = "developing").animateFloat(
             1f, 0.35f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "rule",
         ).value
@@ -124,13 +136,15 @@ fun Stamp(trip: Trip, modifier: Modifier = Modifier) {
             .clearAndSetSemantics { }
             .graphicsLayer {
                 rotationZ = style.tilt
-                alpha = press.value
+                // The spring may overshoot; the scale can wear that, alpha can't.
+                alpha = press.value.coerceIn(0f, 1f)
                 val grow = 1.12f - 0.12f * press.value
                 scaleX = grow; scaleY = grow
             }
             .width(104.dp)
             .clip(outer)
             .background(tint)
+            .then(if (matted) Modifier.border(2.dp, mat, outer) else Modifier)
             .drawWithContent {
                 drawContent()
                 val inset = 5.dp.toPx()
