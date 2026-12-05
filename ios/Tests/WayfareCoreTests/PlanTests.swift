@@ -56,10 +56,10 @@ private func summary(_ day: PlanDay) -> [String] {
   let days = layout([stay]).days
   let lines = days.flatMap { day in day.entries.map { "\(day.date) \(entryWhen($0))" } }
   #expect(lines == [
-    "2026-09-03 Check-in · 15:00 · 3 nights",
+    "2026-09-03 Check-in · 15:00 · 3 nights, until Sep 6",
     "2026-09-04 Night 2 of 3",
     "2026-09-05 Night 3 of 3",
-    "2026-09-06 Check-out · 11:00",
+    "2026-09-06 Check-out · 11:00 · after 3 nights",
   ])
   #expect(days[4].entries.isEmpty)
 }
@@ -144,8 +144,16 @@ private func shape(_ runs: [PlanRun]) -> [String] {
   let tour = item(title: "Tour", startDate: "2026-09-05")
   let days = layout([stay, tour], "2026-09-01", "2026-09-20").days
   #expect(shape(foldPlanDays(days, today: "2026-01-01")) == [
-    "1-1:Nothing planned", "2", "3-4:Staying at Hotel", "5", "6-8:Staying at Hotel", "9",
-    "10-20:Nothing planned",
+    "1", "2", "3", "4", "5", "6-8:Staying at Hotel", "9", "10-20:Nothing planned",
+  ])
+}
+
+@Test func aShortTripWithATwoNightStayShowsEveryDayWhole() {
+  let stay = item(kind: .stays, title: "Holiday Inn", startDate: "2026-12-12", endDate: "2026-12-14")
+  let days = layout([stay], "2026-12-12", "2026-12-16").days
+  #expect(shape(foldPlanDays(days, today: "2026-12-01")) == ["1", "2", "3", "4", "5"])
+  #expect(days.prefix(3).map { entryWhen($0.entries[0]) } == [
+    "Check-in · 2 nights, until Dec 14", "Night 2 of 2", "Check-out · after 2 nights",
   ])
 }
 
@@ -153,14 +161,9 @@ private func shape(_ runs: [PlanRun]) -> [String] {
   let days = layout([], "2026-09-01", "2026-09-10").days
   #expect(shape(foldPlanDays(days, today: "2026-09-04")) == ["1-3:Nothing planned", "4", "5-10:Nothing planned"])
 
-  let apart = layout(
-    [item(startDate: "2026-08-01", endDate: "2026-08-03"), item(startDate: "2026-08-20")],
-    "2026-09-01", "2026-09-10")
-  #expect(apart.before.count == 4)
-  let kinds = foldPlanDays(apart.before, today: "2026-01-01").map { run -> String in
-    if case .day = run { return "day" } else { return "quiet" }
-  }
-  #expect(kinds == ["day", "quiet", "day", "day"])
+  let apart = ["2026-08-01", "2026-08-02", "2026-08-03", "2026-08-05", "2026-08-06", "2026-08-07"]
+    .map { PlanDay(date: $0, dayNumber: nil, entries: []) }
+  #expect(shape(foldPlanDays(apart, today: "2026-01-01")) == ["0-0:Nothing planned", "0-0:Nothing planned"])
 }
 
 @Test func nextUpIsTheFirstTimedEntryStillToComeToday() {

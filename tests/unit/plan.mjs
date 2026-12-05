@@ -30,10 +30,10 @@ test('a stay shows on check-in, each night between, and check-out', () => {
   const { days } = layoutPlan([stay], trip);
   const lines = days.flatMap((d) => d.entries.map((e) => `${d.date} ${entryWhen(e)}`));
   assert.deepEqual(lines, [
-    '2026-09-03 Check-in · 15:00 · 3 nights',
+    '2026-09-03 Check-in · 15:00 · 3 nights, until Sep 6',
     '2026-09-04 Night 2 of 3',
     '2026-09-05 Night 3 of 3',
-    '2026-09-06 Check-out · 11:00',
+    '2026-09-06 Check-out · 11:00 · after 3 nights',
   ]);
   assert.equal(days[4].entries.length, 0);
 });
@@ -158,7 +158,17 @@ test('quiet days fold into runs; days with something starting or ending stay who
     ? run.day.dayNumber
     : `${run.days[0].dayNumber}-${run.days.at(-1).dayNumber}:${quietSummary(run.carrying)}`);
   assert.deepEqual(shape, [
-    '1-1:Nothing planned', 2, '3-4:Staying at Hotel', 5, '6-8:Staying at Hotel', 9, '10-20:Nothing planned',
+    1, 2, 3, 4, 5, '6-8:Staying at Hotel', 9, '10-20:Nothing planned',
+  ]);
+});
+
+test('a short trip with a two-night stay shows every day whole', () => {
+  const stay = item({ kind: 'stays', title: 'Holiday Inn', start_date: '2026-12-12', end_date: '2026-12-14' });
+  const { days } = layoutPlan([stay], { start_date: '2026-12-12', end_date: '2026-12-16' });
+  const runs = foldPlanDays(days, '2026-12-01');
+  assert.deepEqual(runs.map((run) => run.kind === 'day' ? run.day.dayNumber : 'quiet'), [1, 2, 3, 4, 5]);
+  assert.deepEqual(days.slice(0, 3).map((d) => entryWhen(d.entries[0])), [
+    'Check-in · 2 nights, until Dec 14', 'Night 2 of 2', 'Check-out · after 2 nights',
   ]);
 });
 
@@ -167,7 +177,7 @@ test('today is never folded away, and folding needs consecutive dates', () => {
   const runs = foldPlanDays(layoutPlan([], long).days, '2026-09-04');
   assert.deepEqual(runs.map((run) => run.kind === 'day' ? run.day.date : run.days.length), [3, '2026-09-04', 6]);
 
-  const apart = layoutPlan([item({ start_date: '2026-08-01', end_date: '2026-08-03' }), item({ start_date: '2026-08-20' })], long);
-  assert.equal(apart.before.length, 4);
-  assert.deepEqual(foldPlanDays(apart.before, '2026-01-01').map((run) => run.kind), ['day', 'quiet', 'day', 'day']);
+  const apart = ['2026-08-01', '2026-08-02', '2026-08-03', '2026-08-05', '2026-08-06', '2026-08-07']
+    .map((date) => ({ date, dayNumber: null, entries: [] }));
+  assert.deepEqual(foldPlanDays(apart, '2026-01-01').map((run) => run.days.length), [3, 3]);
 });

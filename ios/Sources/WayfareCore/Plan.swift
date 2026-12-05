@@ -290,11 +290,16 @@ public enum PlanRun: Equatable, Identifiable, Sendable {
   }
 }
 
+/// A quiet stretch shorter than this stays as ordinary days: folding one or two
+/// days between full ones reads as a gap in the trip, not a tidier page.
+public let minFoldDays = 3
+
 /// Folds the quiet days of a long trip so the page isn't a wall of empty days
 /// and "Night 6 of 14". A day is quiet when nothing starts or ends on it: it is
 /// empty, or a stay or tour is only carrying on through it. Consecutive quiet
-/// days with the same things carrying on become one run. Today is never folded,
-/// so the page can still open on it.
+/// days with the same things carrying on become one run, when there are at
+/// least `minFoldDays` of them. Today is never folded, so the page can still
+/// open on it.
 public func foldPlanDays(_ days: [PlanDay], today: String) -> [PlanRun] {
   var runs: [PlanRun] = []
   for day in days {
@@ -312,7 +317,10 @@ public func foldPlanDays(_ days: [PlanDay], today: String) -> [PlanRun] {
       runs.append(.quiet(days: [day], carrying: carrying))
     }
   }
-  return runs
+  return runs.flatMap { run -> [PlanRun] in
+    if case .quiet(let days, _) = run, days.count < minFoldDays { return days.map(PlanRun.day) }
+    return [run]
+  }
 }
 
 /// The second line of a quiet run: "Nothing planned", "Staying at Hotel Avenida".
@@ -363,8 +371,20 @@ private func planWords(_ kind: PlanKind) -> PlanWords {
   }
 }
 
+private let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// "2026-12-14" -> "Dec 14".
+public func monthDay(_ iso: String) -> String {
+  let parts = iso.prefix(10).split(separator: "-").compactMap { Int($0) }
+  guard parts.count == 3, (1...12).contains(parts[1]) else { return iso }
+  return "\(months[parts[1] - 1]) \(parts[2])"
+}
+
+private func nightsWord(_ nights: Int) -> String { "\(nights) \(nights == 1 ? "night" : "nights")" }
+
 /// The short line that says where in the item this day falls:
-/// "07:40 – 08:35", "Check-in · 15:00", "Night 2 of 3", "Arrives 06:05".
+/// "07:40 – 08:35", "Check-in · 15:00 · 2 nights, until Dec 14", "Night 2 of 3",
+/// "Check-out · 11:00 · after 2 nights", "Arrives 06:05".
 public func entryWhen(_ entry: PlanEntry) -> String {
   let item = entry.item
   let words = planWords(item.kind)
@@ -377,13 +397,16 @@ public func entryWhen(_ entry: PlanEntry) -> String {
     return start ?? end.map { "Until \($0)" } ?? ""
   case .start:
     if item.kind == .stays {
-      let nights = entry.span - 1
-      return [words.start, start, "\(nights) \(nights == 1 ? "night" : "nights")"]
+      // Say when it ends, so a stay is readable from its first day alone.
+      let until = item.endDate.map { ", until \(monthDay($0))" } ?? ""
+      return [words.start, start, nightsWord(entry.span - 1) + until]
         .compactMap { $0 }.joined(separator: " · ")
     }
     return start.map { "\(words.start) \($0)" } ?? words.start
   case .end:
-    if item.kind == .stays { return end.map { "\(words.end) · \($0)" } ?? words.end }
+    if item.kind == .stays {
+      return [words.end, end, "after \(nightsWord(entry.span - 1))"].compactMap { $0 }.joined(separator: " · ")
+    }
     return end.map { "\(words.end) \($0)" } ?? words.end
   case .middle:
     return words.middle(entry.index, entry.span)

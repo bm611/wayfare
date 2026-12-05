@@ -127,11 +127,18 @@ export type PlanRun =
   | { kind: "quiet"; days: PlanDay[]; carrying: PlanItem[] };
 
 /**
+ * A quiet stretch shorter than this stays as ordinary days: folding one or two
+ * days between full ones reads as a gap in the trip, not a tidier page.
+ */
+export const MIN_FOLD_DAYS = 3;
+
+/**
  * Folds the quiet days of a long trip so the page isn't a wall of empty days
  * and "Night 6 of 14". A day is quiet when nothing starts or ends on it: it is
  * empty, or a stay or tour is only carrying on through it. Consecutive quiet
- * days with the same things carrying on become one run. Today is never folded,
- * so the page can still open on it.
+ * days with the same things carrying on become one run, when there are at
+ * least [MIN_FOLD_DAYS] of them. Today is never folded, so the page can still
+ * open on it.
  */
 export function foldPlanDays(days: PlanDay[], today: string): PlanRun[] {
   const runs: PlanRun[] = [];
@@ -155,7 +162,10 @@ export function foldPlanDays(days: PlanDay[], today: string): PlanRun[] {
       runs.push(quiet);
     }
   }
-  return runs;
+  return runs.flatMap((run): PlanRun[] =>
+    run.kind === "quiet" && run.days.length < MIN_FOLD_DAYS
+      ? run.days.map((day) => ({ kind: "day", day }))
+      : [run]);
 }
 
 function sameIds(a: PlanItem[], b: PlanItem[]) {
@@ -205,9 +215,22 @@ const WORDS: Record<PlanKind, { start: string; end: string; middle: (i: number, 
   other: { start: "Starts", end: "Ends", middle: (i, span) => `Day ${i} of ${span}` },
 };
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-12-14" -> "Dec 14". */
+export function monthDay(iso: string) {
+  const [, m, d] = iso.split("-").map(Number);
+  return `${MONTHS[(m ?? 1) - 1] ?? ""} ${d ?? ""}`.trim();
+}
+
+function nightsWord(nights: number) {
+  return `${nights} ${nights === 1 ? "night" : "nights"}`;
+}
+
 /**
  * The short line that says where in the item this day falls:
- * "07:40 – 08:35", "Check-in · 15:00", "Night 2 of 3", "Arrives 06:05".
+ * "07:40 – 08:35", "Check-in · 15:00 · 2 nights, until Dec 14", "Night 2 of 3",
+ * "Check-out · 11:00 · after 2 nights", "Arrives 06:05".
  */
 export function entryWhen(entry: PlanEntry): string {
   const { item, role, index, span } = entry;
@@ -221,12 +244,13 @@ export function entryWhen(entry: PlanEntry): string {
       return start ?? (end ? `Until ${end}` : "");
     case "start":
       if (item.kind === "stays") {
-        const nights = span - 1;
-        return [words.start, start, `${nights} ${nights === 1 ? "night" : "nights"}`].filter(Boolean).join(" · ");
+        // Say when it ends, so a stay is readable from its first day alone.
+        const until = item.end_date ? `, until ${monthDay(item.end_date)}` : "";
+        return [words.start, start, `${nightsWord(span - 1)}${until}`].filter(Boolean).join(" · ");
       }
       return start ? `${words.start} ${start}` : words.start;
     case "end":
-      if (item.kind === "stays") return end ? `${words.end} · ${end}` : words.end;
+      if (item.kind === "stays") return [words.end, end, `after ${nightsWord(span - 1)}`].filter(Boolean).join(" · ");
       return end ? `${words.end} ${end}` : words.end;
     case "middle":
       return words.middle(index, span);

@@ -187,11 +187,18 @@ sealed interface PlanRun {
 }
 
 /**
+ * A quiet stretch shorter than this stays as ordinary days: folding one or two
+ * days between full ones reads as a gap in the trip, not a tidier page.
+ */
+const val MIN_FOLD_DAYS = 3
+
+/**
  * Folds the quiet days of a long trip so the page isn't a wall of empty days
  * and "Night 6 of 14". A day is quiet when nothing starts or ends on it: it is
  * empty, or a stay or tour is only carrying on through it. Consecutive quiet
- * days with the same things carrying on become one run. Today is never folded,
- * so the page can still open on it.
+ * days with the same things carrying on become one run, when there are at
+ * least [MIN_FOLD_DAYS] of them. Today is never folded, so the page can still
+ * open on it.
  */
 fun foldPlanDays(days: List<PlanDay>, today: LocalDate): List<PlanRun> {
     val runs = mutableListOf<PlanRun>()
@@ -212,7 +219,9 @@ fun foldPlanDays(days: List<PlanDay>, today: LocalDate): List<PlanRun> {
             runs += PlanRun.Quiet(listOf(day), carrying)
         }
     }
-    return runs
+    return runs.flatMap { run ->
+        if (run is PlanRun.Quiet && run.days.size < MIN_FOLD_DAYS) run.days.map(PlanRun::Day) else listOf(run)
+    }
 }
 
 /** The second line of a quiet run: "Nothing planned", "Staying at Hotel Avenida". */
@@ -257,9 +266,17 @@ private fun words(kind: PlanKind) = when (kind) {
     else -> Words("Starts", "Ends") { i, span -> "Day $i of $span" }
 }
 
+private val MONTH_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", java.util.Locale.US)
+
+/** 2026-12-14 -> "Dec 14". */
+fun monthDay(date: LocalDate): String = date.format(MONTH_DAY)
+
+private fun nightsWord(nights: Int) = "$nights ${if (nights == 1) "night" else "nights"}"
+
 /**
  * The short line that says where in the item this day falls:
- * "07:40 – 08:35", "Check-in · 15:00", "Night 2 of 3", "Arrives 06:05".
+ * "07:40 – 08:35", "Check-in · 15:00 · 2 nights, until Dec 14", "Night 2 of 3",
+ * "Check-out · 11:00 · after 2 nights", "Arrives 06:05".
  */
 fun entryWhen(entry: PlanEntry): String {
     val item = entry.item
@@ -273,13 +290,14 @@ fun entryWhen(entry: PlanEntry): String {
             else -> start ?: end?.let { "Until $it" } ?: ""
         }
         PlanRole.Start -> if (item.kind == PlanKind.Stays) {
-            val nights = entry.span - 1
-            listOfNotNull(words.start, start, "$nights ${if (nights == 1) "night" else "nights"}").joinToString(" · ")
+            // Say when it ends, so a stay is readable from its first day alone.
+            val until = item.endDate?.let { ", until ${monthDay(it)}" }.orEmpty()
+            listOfNotNull(words.start, start, nightsWord(entry.span - 1) + until).joinToString(" · ")
         } else {
             start?.let { "${words.start} $it" } ?: words.start
         }
         PlanRole.End -> if (item.kind == PlanKind.Stays) {
-            end?.let { "${words.end} · $it" } ?: words.end
+            listOfNotNull(words.end, end, "after ${nightsWord(entry.span - 1)}").joinToString(" · ")
         } else {
             end?.let { "${words.end} $it" } ?: words.end
         }

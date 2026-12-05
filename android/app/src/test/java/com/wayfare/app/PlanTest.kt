@@ -72,10 +72,10 @@ class PlanTest {
         val days = layout(stay).days
         assertEquals(
             listOf(
-                "2026-09-03 Check-in · 15:00 · 3 nights",
+                "2026-09-03 Check-in · 15:00 · 3 nights, until Sep 6",
                 "2026-09-04 Night 2 of 3",
                 "2026-09-05 Night 3 of 3",
-                "2026-09-06 Check-out · 11:00",
+                "2026-09-06 Check-out · 11:00 · after 3 nights",
             ),
             days.flatMap { day -> day.entries.map { "${day.date} ${entryWhen(it)}" } },
         )
@@ -158,8 +158,19 @@ class PlanTest {
             }
         }
         assertEquals(
-            listOf("1-1:Nothing planned", "2", "3-4:Staying at Hotel", "5", "6-8:Staying at Hotel", "9", "10-20:Nothing planned"),
+            listOf("1", "2", "3", "4", "5", "6-8:Staying at Hotel", "9", "10-20:Nothing planned"),
             shape,
+        )
+    }
+
+    @Test fun `a short trip with a two-night stay shows every day whole`() {
+        val stay = item("Holiday Inn", PlanKind.Stays, startDate = "2026-12-12", endDate = "2026-12-14")
+        val days = layoutPlan(listOf(stay), date("2026-12-12"), date("2026-12-16")).days
+        val runs = foldPlanDays(days, date("2026-12-01"))
+        assertEquals(listOf(1, 2, 3, 4, 5), runs.map { (it as PlanRun.Day).day.dayNumber })
+        assertEquals(
+            listOf("Check-in · 2 nights, until Dec 14", "Night 2 of 2", "Check-out · after 2 nights"),
+            days.take(3).map { entryWhen(it.entries.single()) },
         )
     }
 
@@ -173,14 +184,11 @@ class PlanTest {
         }
         assertEquals(listOf("3", "2026-09-04", "6"), shape)
 
-        val apart = layoutPlan(
-            listOf(item("Trip", startDate = "2026-08-01", endDate = "2026-08-03"), item("Later", startDate = "2026-08-20")),
-            date("2026-09-01"), date("2026-09-10"),
-        )
-        assertEquals(4, apart.before.size)
+        val apart = listOf("2026-08-01", "2026-08-02", "2026-08-03", "2026-08-05", "2026-08-06", "2026-08-07")
+            .map { PlanDay(date(it), null, emptyList()) }
         assertEquals(
-            listOf("Day", "Quiet", "Day", "Day"),
-            foldPlanDays(apart.before, date("2026-01-01")).map { it::class.simpleName },
+            listOf(3, 3),
+            foldPlanDays(apart, date("2026-01-01")).map { (it as PlanRun.Quiet).days.size },
         )
     }
 
@@ -200,7 +208,7 @@ class PlanTest {
         val flight = item("TAP", PlanKind.Flights, startDate = "2026-09-04", startTime = "07:40", details = mapOf("from" to "Lisbon", "to" to "Porto"))
         val stay = item("Hotel", PlanKind.Stays, startDate = "2026-09-04", endDate = "2026-09-06", location = "Rua Augusta 1")
         val plan = layout(flight, stay)
-        assertEquals(listOf("07:40 · Lisbon → Porto", "Check-in · 2 nights · Rua Augusta 1"), plan.days[1].entries.map(::entryDetail))
+        assertEquals(listOf("07:40 · Lisbon → Porto", "Check-in · 2 nights, until Sep 6 · Rua Augusta 1"), plan.days[1].entries.map(::entryDetail))
         assertEquals(listOf("Night 2 of 2"), plan.days[2].entries.map(::entryDetail))
     }
 
