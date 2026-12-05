@@ -6,7 +6,6 @@ import { Brand } from "./components/Brand";
 const Auth = lazy(() => import("./routes/Auth").then((module) => ({ default: module.Auth })));
 const Trips = lazy(() => import("./routes/Trips").then((module) => ({ default: module.Trips })));
 const TripDetail = lazy(() => import("./routes/TripDetail").then((module) => ({ default: module.TripDetail })));
-const Join = lazy(() => import("./routes/Join").then((module) => ({ default: module.Join })));
 const DeleteAccount = lazy(() =>
   import("./routes/DeleteAccount").then((module) => ({ default: module.DeleteAccount })),
 );
@@ -23,7 +22,6 @@ export default function App() {
           <Route element={<RequireAuth />}>
             <Route index element={<Trips />} />
             <Route path="/trip/:id" element={<TripDetail />} />
-            <Route path="/join/:code" element={<Join />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes></Suspense>
@@ -41,7 +39,7 @@ function RequireAuth() {
   if (loading) return <RouteLoading />;
 
   if (!session) {
-    // Remember an invite link so signing in lands on the trip, not the list.
+    // Remember a deep link so signing in lands on that trip, not the list.
     try {
       sessionStorage.setItem(REDIRECT_KEY, location.pathname);
     } catch {

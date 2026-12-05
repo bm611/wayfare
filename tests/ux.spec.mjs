@@ -9,21 +9,39 @@ async function capture(page, options) {
 
 const user = { id: 'traveller-you', aud: 'authenticated', role: 'authenticated', email: 'traveller@example.test', user_metadata: {}, app_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
 const session = { access_token: `${Buffer.from('{"alg":"HS256"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: user.id, exp: 4102444800 })).toString('base64url')}.test`, refresh_token: 'test-refresh', expires_at: 4102444800, expires_in: 3600, token_type: 'bearer', user };
-const trip = { id: 'lisbon', user_id: user.id, name: 'A week in Lisbon', destination: 'Lisbon, Portugal', start_date: '2026-09-03', end_date: '2026-09-09', budget: 1500, currency: 'EUR', accent: 'clay', share_code: 'BCDF2345', cover_status: 'ready', cover_art: null, created_at: '2026-09-01T00:00:00Z' };
+const trip = { id: 'lisbon', user_id: user.id, name: 'A week in Lisbon', destination: 'Lisbon, Portugal', start_date: '2026-09-03', end_date: '2026-09-09', budget: 1500, currency: 'EUR', accent: 'clay', cover_status: 'ready', cover_art: null, created_at: '2026-09-01T00:00:00Z' };
 const expenses = [
   { id: 'flight', title: 'Flights to Lisbon', amount: 200, category: 'flights', user_id: user.id, spent_on: '2026-09-01', note: null },
   { id: 'hotel', title: 'Hotel deposit', amount: 50, category: 'stays', user_id: user.id, spent_on: '2026-09-01', note: null },
-  { id: 'museum', title: 'Museum tickets', amount: 30, category: 'activities', user_id: 'traveller-maya', spent_on: '2026-09-04', note: null },
-  { id: 'souvenirs', title: 'Souvenirs', amount: 20, category: 'shopping', user_id: 'traveller-maya', spent_on: '2026-09-04', note: null },
-  { id: 'dinner', title: 'Dinner by the river', amount: 50, category: 'food', user_id: 'traveller-maya', spent_on: '2026-09-05', note: 'Booked a table outside' },
+  { id: 'museum', title: 'Museum tickets', amount: 30, category: 'activities', user_id: user.id, spent_on: '2026-09-04', note: null },
+  { id: 'souvenirs', title: 'Souvenirs', amount: 20, category: 'shopping', user_id: user.id, spent_on: '2026-09-04', note: null },
+  { id: 'dinner', title: 'Dinner by the river', amount: 50, category: 'food', user_id: user.id, spent_on: '2026-09-05', note: 'Booked a table outside' },
   { id: 'tram', title: 'Tram tickets', amount: 10, category: 'transport', user_id: user.id, spent_on: '2026-09-05', note: null },
 ].map((expense) => ({ ...expense, trip_id: trip.id, original_currency: null, original_amount: null, fx_rate: null, created_at: '2026-09-05T10:00:00Z' }));
+
+let planSeq = 0;
+const planItem = (fields) => ({
+  id: `seed-${++planSeq}`, trip_id: trip.id, created_by: user.id, kind: 'activities', title: 'Plan item',
+  start_date: null, start_time: null, end_date: null, end_time: null, location: null, confirmation: null,
+  details: {}, estimated_cost: null, expense_id: null, note: null,
+  created_at: `2026-09-01T00:00:${String(planSeq).padStart(2, '0')}Z`, updated_at: '2026-09-01T00:00:00Z',
+  ...fields,
+});
+const lisbonPlan = [
+  { kind: 'flights', title: 'Amsterdam → Lisbon', start_date: '2026-09-02', start_time: '18:20', end_time: '20:05', details: { from: 'AMS', to: 'LIS', flight_number: 'TP 669' } },
+  { kind: 'stays', title: 'Hotel Avenida', start_date: '2026-09-03', start_time: '15:00', end_date: '2026-09-06', end_time: '11:00', location: 'Av. da Liberdade 123' },
+  { kind: 'food', title: 'Breakfast at Manteigaria', start_date: '2026-09-05', start_time: '09:00' },
+  { kind: 'activities', title: 'Gulbenkian Museum', start_date: '2026-09-05', start_time: '14:00', end_time: '16:30', location: 'Av. de Berna 45A' },
+  { kind: 'transport', title: 'Train to Porto', start_date: '2026-09-06', start_time: '12:39', end_time: '15:30', details: { mode: 'train', from: 'Santa Apolónia', to: 'Porto Campanhã' } },
+  { kind: 'other', title: 'Day trip to Sintra' },
+];
 
 async function mockApp(page, options = {}) {
   await page.clock.setFixedTime(new Date('2026-09-05T12:00:00+02:00'));
   if (options.signedIn !== false) await page.addInitScript((value) => localStorage.setItem('sb-wayfare-test-auth-token', JSON.stringify(value)), session);
   const requests = [];
   let rows = expenses.map((e) => ({ ...e }));
+  let planRows = (options.plan ?? []).map((item) => planItem(item));
   const currentTrip = { ...trip, ...options.trip };
   await page.route('https://wayfare-test.supabase.co/**', async (route) => {
     const request = route.request();
@@ -44,6 +62,18 @@ async function mockApp(page, options = {}) {
         { ...trip, id: 'past', name: 'Summer in Rome', start_date: '2026-07-01', end_date: '2026-07-07' },
         { ...trip, id: 'open', name: 'Next adventure', start_date: null, end_date: null },
       ];
+    } else if (url.pathname.endsWith('/plan_items')) {
+      const id = url.searchParams.get('id')?.replace('eq.', '');
+      if (request.method() === 'POST') {
+        data = planItem({ ...body, id: `plan-${planRows.length + 1}` });
+        planRows.push(data);
+      } else if (request.method() === 'PATCH') {
+        planRows = planRows.map((row) => row.id === id ? { ...row, ...body } : row);
+        data = planRows.find((row) => row.id === id);
+      } else if (request.method() === 'DELETE') {
+        planRows = planRows.filter((row) => row.id !== id);
+        data = [];
+      } else data = planRows;
     } else if (url.pathname.endsWith('/expenses')) {
       if (request.method() === 'POST') {
         if (options.saveDelay) await new Promise((resolve) => setTimeout(resolve, options.saveDelay));
@@ -54,15 +84,10 @@ async function mockApp(page, options = {}) {
         rows = rows.map((row) => row.id === id ? { ...row, ...body } : row);
         data = rows.find((row) => row.id === id);
       } else data = rows;
-    } else if (url.pathname.endsWith('/trip_members')) data = [
-      { trip_id: trip.id, user_id: user.id, role: 'owner', joined_at: '2026-09-01' },
-      { trip_id: trip.id, user_id: 'traveller-maya', role: 'member', joined_at: '2026-09-02' },
-    ];
-    else if (url.pathname.endsWith('/profiles')) data = [{ id: user.id, display_name: 'Alex' }, { id: 'traveller-maya', display_name: 'Maya' }];
+    } else if (url.pathname.endsWith('/profiles')) data = [{ id: user.id, display_name: 'Alex' }];
     else if (url.pathname.endsWith('/user')) data = user;
     else if (url.pathname.endsWith('/token')) data = session;
     else if (url.pathname.endsWith('/signup')) data = { user, session: null };
-    else if (url.pathname.endsWith('/join_trip')) data = trip.id;
     if (Array.isArray(data) && request.method() === "GET") {
       const offset = Number(url.searchParams.get("offset") ?? 0);
       data = data.slice(offset, offset + Number(url.searchParams.get("limit") ?? data.length));
@@ -80,9 +105,13 @@ test('budget, grouped trips, ledger search and filters', async ({ page }, testIn
   for (const name of ['Active trips', 'Upcoming trips', 'Past trips', 'Dates open']) await expect(page.getByRole('heading', { name, exact: false })).toBeVisible();
   await capture(page, { path: testInfo.outputPath('trips.png'), fullPage: true });
   await page.locator('a[href="/trip/lisbon"]').click();
+  await page.getByRole('tab', { name: 'Budget' }).click();
   await expect(page.getByText('Left to spend', { exact: true })).toBeVisible();
   await expect(page.getByText('€228.00')).toBeVisible();
-  await expect(page.getByText('Group budget', { exact: false })).toBeVisible();
+  await expect(page.getByText('Group budget', { exact: false })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Trip options' }).click();
+  await expect(page.getByRole('menuitem', { name: /sharing/i })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('meter', { name: 'Budget used' })).toHaveAttribute('aria-valuetext', '24% of budget used');
   await expect(page.getByLabel('Search expenses')).toHaveCount(0);
   await expect(page.getByLabel('Category', { exact: true })).toHaveCount(0);
@@ -92,7 +121,7 @@ test('budget, grouped trips, ledger search and filters', async ({ page }, testIn
   await page.getByRole('button', { name: 'Show search' }).click();
   await page.getByLabel('Search expenses').fill('outside');
   await expect(page.getByRole('status')).toHaveText('1 matching expense');
-  await expect(page.getByRole('button', { name: /Dinner by the river/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Dinner by the river/ })).toBeVisible();
   await page.getByRole('button', { name: 'Show filters' }).click();
   await page.getByLabel('Category', { exact: true }).selectOption('transport');
   await expect(page.getByText('No entries match these filters.')).toBeVisible();
@@ -101,8 +130,8 @@ test('budget, grouped trips, ledger search and filters', async ({ page }, testIn
   await page.getByText('Spending by category', { exact: true }).click();
   await page.getByRole('button', { name: /Food/ }).click();
   await expect(page.getByLabel('Category', { exact: true })).toHaveValue('food');
-  await page.getByLabel('Paid by', { exact: true }).selectOption(user.id);
-  await expect(page.getByRole('status')).toHaveText('0 matching expenses');
+  await expect(page.getByLabel('Paid by', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveText('1 matching expense');
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -111,7 +140,7 @@ test('budget, grouped trips, ledger search and filters', async ({ page }, testIn
 
 test('fast entry, currency preference, focus, discard and busy protection', async ({ page }, testInfo) => {
   const requests = await mockApp(page, { saveDelay: 700 });
-  await page.goto('/trip/lisbon');
+  await page.goto('/trip/lisbon?view=budget');
   const add = page.getByRole('button', { name: 'Add expense', exact: true }).filter({ visible: true });
   await add.click();
   const dialog = page.getByRole('dialog');
@@ -165,17 +194,14 @@ test('fast entry, currency preference, focus, discard and busy protection', asyn
   await capture(page, { path: testInfo.outputPath('short-scrolled.png') });
 });
 
-test('other travellers entries are read-only and own entries remain editable', async ({ page }, testInfo) => {
+test('every entry opens for editing and there is no way to join a trip', async ({ page }) => {
   await mockApp(page);
-  await page.goto('/trip/lisbon');
-  await page.getByRole('button', { name: /Dinner by the river/ }).click();
-  await expect(page.getByRole('dialog')).toContainText('Paid by Maya');
-  await expect(page.getByRole('button', { name: 'Delete entry' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
-  await capture(page, { path: testInfo.outputPath('read-only.png') });
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('button', { name: /^Tram tickets/ }).click();
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Join a trip' })).toHaveCount(0);
+  await page.goto('/join/BCDF2345');
+  await expect(page).toHaveURL('http://127.0.0.1:5187/');
+  await page.goto('/trip/lisbon?view=budget');
+  await page.getByRole('button', { name: /^Dinner by the river/ }).click();
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Delete entry' })).toBeVisible();
 });
@@ -200,7 +226,7 @@ test('trip drafts are protected and narrow layouts do not overflow', async ({ pa
 
 test('over-budget, zero-budget and last-day guidance', async ({ page }, testInfo) => {
   await mockApp(page, { trip: { budget: 300, end_date: '2026-09-05' } });
-  await page.goto('/trip/lisbon');
+  await page.goto('/trip/lisbon?view=budget');
   // Over budget, the shortfall is the headline and there is no per-day allowance left to offer.
   await expect(page.getByText('Over budget', { exact: true })).toBeVisible();
   await expect(page.getByText('€60.00', { exact: true })).toBeVisible();
@@ -209,7 +235,7 @@ test('over-budget, zero-budget and last-day guidance', async ({ page }, testInfo
   await capture(page, { path: testInfo.outputPath('over-budget.png'), fullPage: true });
   await page.getByRole('button', { name: 'Trip options' }).click();
   await page.getByRole('menuitem', { name: 'Edit trip' }).click();
-  await page.getByLabel('Budget', { exact: true }).fill('0');
+  await page.getByRole('dialog').getByLabel('Budget', { exact: true }).fill('0');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('button', { name: 'Set a budget' })).toBeVisible();
   await expect(page.getByText('available per day', { exact: false })).toHaveCount(0);
@@ -333,14 +359,147 @@ test('switching trips ignores a late response from the previous ledger', async (
     await held;
     await route.fulfill({ json: [] });
   });
-  await page.goto('/trip/lisbon');
+  await page.goto('/trip/lisbon?view=budget');
   await expect.poll(() => started).toBe(true);
   await page.evaluate(() => {
-    window.history.pushState({}, '', '/trip/kyoto');
+    window.history.pushState({}, '', '/trip/kyoto?view=budget');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect(page.getByRole('button', { name: /Dinner by the river/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Dinner by the river/ })).toBeVisible();
   release();
-  await expect(page.getByRole('button', { name: /Dinner by the river/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Dinner by the river/ })).toBeVisible();
   await expect(page.getByRole('meter', { name: 'Budget used' })).toHaveAttribute('aria-valuetext', '24% of budget used');
+});
+
+test('the plan lays the trip out day by day and opens on today', async ({ page }, testInfo) => {
+  await mockApp(page, { plan: lisbonPlan });
+  await page.goto('/trip/lisbon');
+  await expect(page.getByRole('tab', { name: 'Plan' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('region', { name: /^Day \d/ })).toHaveCount(7);
+
+  const today = page.getByRole('region', { name: 'Day 3, Sat, Sep 5' });
+  await expect(today).toContainText('Today');
+  await expect(today).toBeInViewport();
+  const rows = today.getByRole('button', { name: /^(?!Add to)/ });
+  await expect(rows).toHaveText([
+    /^Breakfast at Manteigaria09:00$/,
+    /^Gulbenkian Museum14:00 – 16:30 · Av\. de Berna 45ANext$/,
+    /^Hotel AvenidaNight 3 of 3$/,
+  ]);
+
+  await expect(page.getByRole('region', { name: 'Day 1, Thu, Sep 3' })).toContainText('Check-in · 15:00 · 3 nights · Av. da Liberdade 123');
+  await expect(page.getByRole('region', { name: 'Day 4, Sun, Sep 6' })).toContainText('Check-out · 11:00');
+  await expect(page.getByRole('region', { name: 'Day 4, Sun, Sep 6' })).toContainText('12:39 – 15:30 · Santa Apolónia → Porto Campanhã');
+  await expect(page.getByRole('region', { name: 'Day 7, Wed, Sep 9' })).toContainText('Nothing planned');
+
+  const before = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Before the trip' }) });
+  await expect(before).toContainText('Amsterdam → Lisbon');
+  await expect(before).toContainText('18:20 – 20:05 · AMS → LIS');
+  const later = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Not scheduled yet' }) });
+  await expect(later).toContainText('Day trip to Sintra');
+
+  await capture(page, { path: testInfo.outputPath('plan-today.png') });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capture(page, { path: testInfo.outputPath('plan.png'), fullPage: true });
+});
+
+test('adding, validating, editing and removing plan items', async ({ page }, testInfo) => {
+  const requests = await mockApp(page, { plan: lisbonPlan });
+  await page.goto('/trip/lisbon');
+  const dialog = page.getByRole('dialog');
+
+  // From a day's header: the date is already filled in.
+  await page.getByRole('button', { name: 'Add to Mon, Sep 7' }).click();
+  await expect(dialog.getByLabel('What', { exact: true })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Stays' }).click();
+  await expect(dialog.getByLabel('Check-in date')).toHaveValue('2026-09-07');
+  await dialog.getByLabel("Where you're staying").fill('Casa do Porto');
+  await dialog.getByLabel('Check-in time').fill('15:00');
+  await dialog.getByLabel('Check-out date').fill('2026-09-09');
+  await dialog.getByLabel('Check-out time').fill('10:00');
+  await dialog.getByLabel('Address').fill('Rua das Flores 12');
+  await dialog.getByRole('button', { name: /More details/ }).click();
+  await dialog.getByLabel('Booking reference').fill('BK-4471');
+  await dialog.getByLabel('Phone').fill('+351 22 000 0000');
+  await capture(page, { path: testInfo.outputPath('plan-stay-form.png') });
+  await dialog.getByRole('button', { name: 'Add to plan' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const post = requests.find((r) => r.path.endsWith('/plan_items') && r.method === 'POST');
+  expect(post.body).toMatchObject({
+    kind: 'stays', title: 'Casa do Porto', start_date: '2026-09-07', start_time: '15:00', end_date: '2026-09-09',
+    end_time: '10:00', location: 'Rua das Flores 12', confirmation: 'BK-4471', details: { phone: '+351 22 000 0000' }, trip_id: trip.id,
+  });
+  await expect(page.getByRole('region', { name: 'Day 5, Mon, Sep 7' })).toContainText('Check-in · 15:00 · 2 nights');
+  await expect(page.getByRole('region', { name: 'Day 6, Tue, Sep 8' })).toContainText('Night 2 of 2');
+  await expect(page.getByRole('region', { name: 'Day 7, Wed, Sep 9' })).toContainText('Check-out · 10:00');
+
+  // The floating action starts on today; an arrival before departure on the same day is caught.
+  await page.getByRole('button', { name: 'Add to plan' }).click();
+  await dialog.getByRole('button', { name: 'Flights' }).click();
+  await expect(dialog.getByLabel('Departs date')).toHaveValue('2026-09-05');
+  await dialog.getByLabel('Flight', { exact: true }).fill('Lisbon → Funchal');
+  await dialog.getByLabel('Departs time').fill('23:00');
+  await dialog.getByLabel('Arrives time').fill('00:40');
+  await dialog.getByRole('button', { name: 'Add to plan' }).click();
+  await expect(dialog.getByText('Arriving the next day? Set the arrival date.')).toBeVisible();
+  await dialog.getByLabel('Arrives date').fill('2026-09-06');
+  await dialog.getByRole('button', { name: 'Add to plan' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Day 3, Sat, Sep 5' })).toContainText('Departs 23:00');
+  await expect(page.getByRole('region', { name: 'Day 4, Sun, Sep 6' })).toContainText('Arrives 00:40');
+
+  // Unsaved changes are protected, as in every other sheet.
+  await page.getByRole('button', { name: 'Add an idea for later' }).click();
+  await expect(dialog.getByLabel('Starts date')).toHaveValue('');
+  await dialog.getByLabel('What', { exact: true }).fill('Fado night');
+  await page.keyboard.press('Escape');
+  await expect(page.getByText('Discard your changes?')).toBeVisible();
+  await page.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Editing one day of a stay edits the stay everywhere it shows.
+  await page.getByRole('region', { name: 'Day 6, Tue, Sep 8' }).getByRole('button', { name: /^Casa do Porto/ }).click();
+  await expect(dialog.getByLabel('Booking reference')).toHaveValue('BK-4471');
+  await dialog.getByLabel("Where you're staying").fill('Casa do Porto Ribeira');
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(requests.find((r) => r.path.endsWith('/plan_items') && r.method === 'PATCH').body.title).toBe('Casa do Porto Ribeira');
+  await expect(page.getByRole('button', { name: /^Casa do Porto Ribeira/ })).toHaveCount(3);
+
+  await page.getByRole('button', { name: /^Casa do Porto Ribeira/ }).first().click();
+  await dialog.getByRole('button', { name: 'Remove from plan' }).click();
+  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Casa do Porto/ })).toHaveCount(0);
+  expect(requests.some((r) => r.path.endsWith('/plan_items') && r.method === 'DELETE')).toBe(true);
+});
+
+test('the trip view is remembered, follows the arrow keys, and suits the trip', async ({ page }) => {
+  await mockApp(page, { plan: lisbonPlan });
+  await page.goto('/trip/lisbon');
+  await page.getByRole('tab', { name: 'Budget' }).click();
+  await expect(page).toHaveURL(/view=budget/);
+  await expect(page.getByText('Left to spend', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add expense' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Budget' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Budget' }).focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('tab', { name: 'Plan' })).toBeFocused();
+  await expect(page.getByRole('tab', { name: 'Plan' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('button', { name: 'Add to plan' })).toBeVisible();
+});
+
+test('a finished trip opens on what it cost; an empty undated plan says what to do', async ({ page }, testInfo) => {
+  await mockApp(page, { trip: { start_date: '2026-07-01', end_date: '2026-07-07' } });
+  await page.goto('/trip/lisbon');
+  await expect(page.getByRole('tab', { name: 'Budget' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('Total spent', { exact: true })).toBeVisible();
+
+  await mockApp(page, { trip: { start_date: null, end_date: null } });
+  await page.goto('/trip/lisbon?view=plan');
+  await expect(page.getByText('Nothing planned yet')).toBeVisible();
+  await expect(page.getByRole('region', { name: /^Day / })).toHaveCount(0);
+  await capture(page, { path: testInfo.outputPath('plan-empty.png'), fullPage: true });
 });

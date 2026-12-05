@@ -1,12 +1,11 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "motion/react";
-import { ArrowClockwise, Compass, SignOut, Ticket, Trash, UserCircle } from "@phosphor-icons/react";
-import { Brand, IconButton } from "../components/Brand";
+import { ArrowClockwise, Compass, SignOut, Trash, UserCircle } from "@phosphor-icons/react";
+import { Brand } from "../components/Brand";
 import { Menu } from "../components/Menu";
 import { NewTripButton, StampTile, TripCard } from "../components/TripCard";
 import { TripSheet } from "../components/TripSheet";
-import { JoinSheet } from "../components/JoinSheet";
 import { EmptyState, ErrorNote, TripCardSkeleton } from "../components/States";
 import { useAuth } from "../hooks/useAuth";
 import { useTrips } from "../hooks/useTrips";
@@ -25,21 +24,17 @@ export function Trips() {
   const navigate = useNavigate();
   const { trips, loading, error, reload, createTrip, applyCovers } = useTrips();
   const [tripSheet, setTripSheet] = useState(false);
-  const [joinSheet, setJoinSheet] = useState(false);
 
   // Draws the passport stamp on each card, and watches for it to land.
   useTripCovers(trips, applyCovers);
 
   return (
     <main className="mx-auto max-w-[700px] px-6 pb-16 pt-2">
-      {/* Top nav: the accent wordmark, then join and account as circular controls. */}
+      {/* Top nav: the accent wordmark, then the account menu as a circular control. */}
       <header className="flex items-center gap-2 pt-2">
         <div className="flex-1">
           <Brand />
         </div>
-        <IconButton label="Join a trip" onClick={() => setJoinSheet(true)}>
-          <Ticket size={18} />
-        </IconButton>
         <Menu
           label="Account"
           icon={<UserCircle size={20} />}
@@ -65,12 +60,7 @@ export function Trips() {
           <EmptyState
             icon={<Compass size={28} weight="light" />}
             title="Good trips start here"
-            body="Add a trip, set a budget, and log each cost as it lands."
-            action={
-              <button onClick={() => setJoinSheet(true)} className="press min-h-11 type-label text-ink">
-                I have an invite code
-              </button>
-            }
+            body="Add a trip, plan it day by day, and keep track of what it costs."
           />
         ) : (
           <motion.div
@@ -106,8 +96,6 @@ export function Trips() {
         )}
       </div>
 
-      <TripSheet open={tripSheet} onClose={() => setTripSheet(false)} onSave={createTrip} />
-      <JoinSheet open={joinSheet} onClose={() => setJoinSheet(false)} />
-    </main>
+      <TripSheet open={tripSheet} onClose={() => setTripSheet(false)} onSave={createTrip} />    </main>
   );
 }

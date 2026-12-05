@@ -13,7 +13,7 @@ import { REDIRECT_KEY } from "../App";
 
 type Mode = "signin" | "signup" | "forgot" | "recovery";
 
-/** Pops the invite path stashed when an unauthenticated user hit a join link. */
+/** Pops the path stashed when an unauthenticated user hit a deep link. */
 function consumeRedirect() {
   try {
     const target = sessionStorage.getItem(REDIRECT_KEY);
@@ -304,7 +304,7 @@ export function Auth() {
       </motion.div>
 
       <p className="mt-auto pt-6 type-body-sm text-ash">
-        Only you and people you invite can access your trips.
+        Your trips are private to your account.
       </p>
     </div>
     </main>

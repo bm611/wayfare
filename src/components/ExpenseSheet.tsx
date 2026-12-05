@@ -18,8 +18,6 @@ export function ExpenseSheet({
   onClose,
   currency,
   tripId,
-  readOnly = false,
-  payer,
   editing,
   onCreate,
   onUpdate,
@@ -30,8 +28,6 @@ export function ExpenseSheet({
   /** The trip's currency — everything is stored converted into this. */
   currency: string;
   tripId: string;
-  readOnly?: boolean;
-  payer?: string;
   editing: Expense | null;
   onCreate: (input: Draft) => Promise<unknown>;
   onUpdate: (id: string, patch: Partial<Draft>) => Promise<unknown>;
@@ -86,7 +82,7 @@ export function ExpenseSheet({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (readOnly || saving) return;
+    if (saving) return;
     const next: Record<string, string> = {};
     if (!title.trim()) next.title = "What was it for?";
     if (!amount || Number.isNaN(parsed) || parsed <= 0) next.amount = "Enter an amount above zero.";
@@ -125,7 +121,7 @@ export function ExpenseSheet({
   }
 
   async function remove() {
-    if (!editing || readOnly || saving) return;
+    if (!editing || saving) return;
     setSaving(true);
     try {
       await onDelete(editing.id);
@@ -140,26 +136,14 @@ export function ExpenseSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      dirty={!readOnly && initialDraft !== "" && draftKey !== initialDraft}
+      dirty={initialDraft !== "" && draftKey !== initialDraft}
       busy={saving}
-      eyebrow={readOnly ? "Expense details" : editing ? "Edit entry" : "New entry"}
-      title={readOnly ? editing?.title ?? "Expense" : editing ? "Fix the details" : "What did it cost?"}
-      footer={!readOnly && <Button type="submit" form={formId} variant="accent" full loading={saving}>
+      eyebrow={editing ? "Edit entry" : "New entry"}
+      title={editing ? "Fix the details" : "What did it cost?"}
+      footer={<Button type="submit" form={formId} variant="accent" full loading={saving}>
         {editing ? "Save changes" : "Add to the ledger"}
       </Button>}
     >
-      {readOnly && editing ? (
-        <div className="space-y-5 pb-4">
-          <p className="tabular text-3xl font-medium">{symbolFor(currency)}{money(editing.amount)}</p>
-          <p className="type-body text-ash">Paid by {payer ?? "another traveller"}. Only the person who added this expense can edit or delete it.</p>
-          <dl className="grid grid-cols-2 gap-3 type-body">
-            <dt className="text-ash">Category</dt><dd>{CATEGORY_LIST.find((c) => c.key === editing.category)?.label}</dd>
-            <dt className="text-ash">Date</dt><dd>{editing.spent_on}</dd>
-            {editing.original_currency && <><dt className="text-ash">Originally paid</dt><dd>{editing.original_currency} {money(editing.original_amount ?? editing.amount)}</dd></>}
-          </dl>
-          {editing.note && <p className="whitespace-pre-wrap break-words type-body">{editing.note}</p>}
-        </div>
-      ) : (
       <form id={formId} onSubmit={submit} className="flex flex-col gap-5">
         {failure && <ErrorNote message={failure} />}
 
@@ -272,7 +256,6 @@ export function ExpenseSheet({
             </Button>
           ))}
       </form>
-      )}
     </Sheet>
   );
 }

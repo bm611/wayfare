@@ -80,19 +80,11 @@ export function DeleteAccount() {
                 </h1>
 
                 <p className="type-body-lg text-ash">
-                  Deleting removes your account, every trip you own, and all the
-                  expenses logged on them. It cannot be undone.
+                  Deleting removes your account and every trip on it, with its
+                  plan and all the expenses logged on it. It cannot be undone.
                 </p>
 
                 <ul className="flex flex-col gap-2 type-body text-ash">
-                  <li className="flex gap-2">
-                    <span aria-hidden className="text-accent-ink">—</span>
-                    Trips you own are deleted for every traveller on them, not just you.
-                  </li>
-                  <li className="flex gap-2">
-                    <span aria-hidden className="text-accent-ink">—</span>
-                    Trips someone else owns stay with them; you only lose access.
-                  </li>
                   <li className="flex gap-2">
                     <span aria-hidden className="text-accent-ink">—</span>
                     Any entries still waiting to sync on your phone are removed too.

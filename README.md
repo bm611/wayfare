@@ -1,7 +1,10 @@
 # Wayfare
 
-A mobile-first budget tracker for trips. Create a trip, set what you're willing to
-spend, then log flights, stays, food, activities, transport and shopping against it.
+A mobile-first trip planner and budget. Create a trip, plan it day by day — flights,
+stays, activities, transport, restaurant bookings — set what you're willing to spend,
+and log each cost against it as it lands.
+
+The day-by-day plan is being built in phases; see [Trip plan](#trip-plan) below.
 
 Built with React + Vite + Tailwind v4, backed by Supabase auth and Postgres.
 
@@ -67,12 +70,11 @@ Screenshots are saved under `test-results/`.
 - Active trips prioritize remaining budget. Available per day divides the
   remaining budget by days left **including today**, with zero available when
   over budget. Average spent/day includes pre-trip bookings.
-- Search the ledger by title or note, filter by category or payer, or choose a
+- Search the ledger by title or note, filter by category, or choose a
   category in the collapsible spending breakdown.
 - The expense action stays within reach. The last successfully used payment
   currency is remembered per trip on this device; notes are optional.
-- Shared budgets track the whole group's expenses, not debts or bill splitting.
-  Other travellers' entries open read-only.
+- Trips are private to the account that made them; the web app has no sharing.
 - Trip and expense forms confirm before discarding changes. Sheets trap and
   restore keyboard focus and keep their save actions outside the scrolling form.
 
@@ -96,19 +98,60 @@ reference rates, no API key) and are cached in `localStorage` for twelve hours.
 `src/lib/fx.ts` carries a bundled snapshot so the app still records costs offline
 rather than refusing the entry — the sheet labels those as `offline rate`.
 
-## Sharing a trip
+## Trip plan
 
-Every trip gets an eight character invite code (no vowels, no `0/O/1/I/L`, so it
-survives being read down a phone). The organiser opens the share sheet, copies the
-code or the `/join/<code>` link, and anyone signed in can redeem it. Members log
-their own spending against the same budget; the ledger shows who paid once more
-than one traveller is on a trip.
+Each trip gets a day-by-day itinerary beside its budget. It is being built in
+phases, web first:
 
-- Only the trip owner can rename, delete, or remove members.
-- Members can edit and delete their own entries, and can leave the trip.
-- Redeeming happens through `public.join_trip(code)` — a `SECURITY DEFINER` RPC,
-  which is deliberate: RLS hides trips you are not yet a member of, so this is the
-  only way in. `EXECUTE` is revoked from `anon`.
+1. **Foundation** — done. The `plan_items` table, its rules and tests.
+2. **Web Plan tab** — done. A Plan / Budget switch on the trip page, one
+   section per day, and a form for each kind of item.
+3. **Budget link** — estimated costs, a planned total against the budget, and
+   turning a plan item into an expense in one tap.
+4. **Android**, then **iOS**.
+
+One table holds every kind of item (`flights`, `stays`, `activities`,
+`transport`, `food`, `other` — the expense categories, minus shopping, so a paid
+item keeps its glyph). Fields only one kind has, such as a flight number or a
+seat, live in a `details` JSON object whose shape is in `PlanDetails` in
+`src/lib/types.ts`.
+
+On the web:
+
+- The trip page has a **Plan / Budget** switch. It opens on Plan before and
+  during a trip and on Budget afterwards; the choice is kept in the URL
+  (`?view=plan` / `?view=budget`), so a reload stays put.
+- The plan shows **every day of the trip**, numbered, plus *Before the trip* and
+  *After the trip* for anything outside its dates, and *Not scheduled yet* for
+  ideas without a date. A trip without dates lists only the days with
+  something on them.
+- A stay appears on check-in, on each night between ("Night 2 of 3") and on
+  check-out; an overnight flight departs one day and arrives the next. Within a
+  day: timed items in order, then untimed ones, then stays carrying on from the
+  night before.
+- During the trip the page opens scrolled to **Today**, and the next timed item
+  is marked *Next*.
+- Each day header has a **+** that adds an item on that day; the floating
+  button adds on today (during the trip) or the first day (before it).
+- The layout logic is `src/lib/plan.ts`, kept pure so `tests/unit/plan.mjs`
+  can test it and the native apps can port it.
+
+Dates and times are **local wall-clock values with no time zone**, read exactly
+as a ticket prints them, so nothing moves when the phone changes zone mid-trip.
+
+| `start_date` | `start_time` | `end_date` | Means |
+| --- | --- | --- | --- |
+| null | — | — | Not scheduled yet |
+| set | null | — | Sometime that day |
+| set | — | null | Ends the day it starts |
+| set | — | later | A stay's check-out day, an overnight flight's arrival |
+
+## Sharing
+
+Trip sharing has been removed from the web app. The `trip_members` table,
+`share_code` and `join_trip` are still in the database because the Android and
+iOS apps use them; they go when those apps drop sharing too. Every trip has
+exactly one member, its owner.
 
 ## Data model
 
@@ -121,10 +164,14 @@ trips          user_id, name, destination, start_date, end_date, budget,
 trip_members   trip_id, user_id, role (owner | member), joined_at
 expenses       trip_id, user_id, title, amount, original_amount,
                original_currency, fx_rate, category, spent_on, note
+plan_items     trip_id, created_by, kind, title, start_date, start_time,
+               end_date, end_time, location, confirmation, details,
+               estimated_cost, expense_id -> expenses, note
 ```
 
-- Row level security is **on** for all four tables, scoped to trip *membership*
-  rather than ownership. The helpers that do the scoping live in a `private`
+- Row level security is **on** for every table. `plan_items` is scoped to the
+  trip's owner; the older tables are scoped to trip *membership*, which now
+  always means the owner. The helpers that do the scoping live in a `private`
   schema that PostgREST does not expose, and are `SECURITY DEFINER` so a policy
   on `trips` can consult `trip_members` without recursing into itself.
 - `category` is constrained to the seven keys in `src/lib/types.ts`.
@@ -166,7 +213,7 @@ Live at **https://getwayfare.netlify.app** (Netlify project `getwayfare`, team
 `netlify.toml` carries the whole build contract:
 
 - **SPA rewrite** — `/*` to `/index.html` at status 200. Without it every deep
-  link 404s on first load, which would break invite links outright.
+  link 404s on first load, which would break links to a trip outright.
 - **`SECRETS_SCAN_OMIT_KEYS`** — Vite compiles `VITE_*` values into the client
   bundle by design, and Netlify's secrets scanner fails the build when it finds
   env var values in the output. The Supabase publishable key is meant to be

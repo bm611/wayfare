@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
@@ -8,10 +8,10 @@ import {
   FunnelSimple,
   MagnifyingGlass,
   MapPin,
+  MapTrifold,
   PencilSimple,
   Plus,
   Trash,
-  UsersThree,
   Wallet,
 } from "@phosphor-icons/react";
 import { BudgetMeter } from "../components/BudgetMeter";
@@ -22,23 +22,32 @@ import { Sheet } from "../components/Sheet";
 import { Button } from "../components/Button";
 import { IconButton } from "../components/Brand";
 import { Menu } from "../components/Menu";
-import { ShareSheet } from "../components/ShareSheet";
 import { TripSheet } from "../components/TripSheet";
+import { PlanView } from "../components/PlanView";
+import { PlanItemSheet } from "../components/PlanItemSheet";
 import { CATEGORY_LIST } from "../lib/categories";
 import { EmptyState, ErrorNote, ExpenseRowSkeleton } from "../components/States";
 import { useExpenses } from "../hooks/useExpenses";
-import { useMembers } from "../hooks/useMembers";
+import { usePlanItems } from "../hooks/usePlanItems";
 import { useTrip } from "../hooks/useTrips";
-import { useAuth } from "../hooks/useAuth";
-import { dateRange, money, phaseLabel, shortDate, symbolFor, tripPhase } from "../lib/format";
+import { dateRange, money, phaseLabel, shortDate, symbolFor, todayISO, tripPhase } from "../lib/format";
 import { cx } from "../lib/cx";
-import type { Expense } from "../lib/types";
+import type { Expense, PlanItem, Trip } from "../lib/types";
+
+type View = "plan" | "budget";
+
+/** Where a new plan item starts: today during the trip, else its first day, else undated. */
+function defaultPlanDate(trip: Trip) {
+  const phase = tripPhase(trip);
+  if (phase.kind === "active") return todayISO();
+  if (phase.kind === "upcoming") return trip.start_date;
+  return null;
+}
 
 
 export function TripDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
   const { trip, loading: tripLoading, error: tripError, updateTrip, removeTrip } = useTrip(id);
   const {
     expenses,
@@ -53,44 +62,58 @@ export function TripDetail() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
   const [tripSheetOpen, setTripSheetOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [payerFilter, setPayerFilter] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const membership = useMembers(id);
-  const isOwner = !!trip && trip.user_id === user?.id;
-  const isShared = membership.members.length > 1;
-  const payerNames = useMemo(
-    () => new Map(membership.members.map((m) => [m.user_id, m.is_you ? "You" : firstName(m.display_name)])),
-    [membership.members],
-  );
+  const {
+    items: planItems,
+    loading: planLoading,
+    error: planError,
+    reload: reloadPlan,
+    addItem: addPlanItem,
+    updateItem: updatePlanItem,
+    deleteItem: deletePlanItem,
+  } = usePlanItems(id);
+  const [planSheetOpen, setPlanSheetOpen] = useState(false);
+  const [editingPlan, setEditingPlan] = useState<PlanItem | null>(null);
+  const [planDate, setPlanDate] = useState("");
 
-  async function leave() {
-    try {
-      await membership.leaveTrip();
-      navigate("/", { replace: true });
-    } catch {
-      // The sheet keeps showing; the member list is still accurate.
-    }
+  // The view lives in the URL so a reload, or the back button from elsewhere,
+  // returns to the same one.
+  const [params, setParams] = useSearchParams();
+  const requestedView = params.get("view");
+  const setView = (next: View) => setParams((current) => {
+    const updated = new URLSearchParams(current);
+    updated.set("view", next);
+    return updated;
+  }, { replace: true });
+
+  function openNewPlan(date: string | null) {
+    setEditingPlan(null);
+    setPlanDate(date ?? "");
+    setPlanSheetOpen(true);
+  }
+
+  function openEditPlan(item: PlanItem) {
+    setEditingPlan(item);
+    setPlanSheetOpen(true);
   }
 
   const spent = useMemo(() => expenses.reduce((sum, e) => sum + e.amount, 0), [expenses]);
   const filteredExpenses = useMemo(() => expenses.filter((expense) =>
     (!categoryFilter || expense.category === categoryFilter) &&
-    (!payerFilter || expense.user_id === payerFilter) &&
     `${expense.title} ${expense.note ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()),
-  ), [expenses, categoryFilter, payerFilter, search]);
+  ), [expenses, categoryFilter, search]);
   const days = useMemo(() => groupByDay(filteredExpenses), [filteredExpenses]);
-  const hasFilters = !!(search || categoryFilter || payerFilter);
+  const hasFilters = !!(search || categoryFilter);
   // A control stays on screen while it is narrowing the ledger, and hiding it
   // clears it, so a search or filter can never keep working out of sight.
   const showSearch = searchOpen || !!search;
-  const showFilters = filtersOpen || !!categoryFilter || !!payerFilter;
+  const showFilters = filtersOpen || !!categoryFilter;
 
   if (tripError) {
     return (
@@ -122,6 +145,10 @@ export function TripDetail() {
 
   const symbol = symbolFor(trip.currency);
   const phase = tripPhase(trip);
+  // Before and during a trip the plan is what you need; afterwards, what it cost.
+  const view: View = requestedView === "plan" || requestedView === "budget"
+    ? requestedView
+    : phase.kind === "past" ? "budget" : "plan";
   const remaining = trip.budget - spent;
   const hasBudget = trip.budget > 0;
   const finished = phase.kind === "past";
@@ -157,9 +184,8 @@ export function TripDetail() {
     <main className="mx-auto max-w-[700px] px-6 pb-32 pt-4">
       <TopBar
         onBack={() => navigate("/")}
-        onShare={() => setShareOpen(true)}
-        onEdit={isOwner ? () => setTripSheetOpen(true) : undefined}
-        onDelete={isOwner ? () => setConfirmOpen(true) : undefined}
+        onEdit={() => setTripSheetOpen(true)}
+        onDelete={() => setConfirmOpen(true)}
       />
 
       <motion.div
@@ -186,6 +212,22 @@ export function TripDetail() {
           </p>
         </header>
 
+        <ViewSwitch view={view} onChange={setView} />
+
+        {view === "plan" ? (
+          <div id="trip-plan" role="tabpanel" aria-labelledby="tab-plan">
+            <PlanView
+              trip={trip}
+              items={planItems}
+              loading={planLoading}
+              error={planError}
+              onRetry={() => void reloadPlan()}
+              onAdd={openNewPlan}
+              onSelect={openEditPlan}
+            />
+          </div>
+        ) : (
+        <div id="trip-budget" role="tabpanel" aria-labelledby="tab-budget" className="flex flex-col gap-6">
         {/* The booking panel: the one number that matters, then how it got there. */}
         <section className="flex flex-col gap-3 rounded-card bg-cloud p-5">
           <p className="type-body text-ash">
@@ -203,19 +245,14 @@ export function TripDetail() {
               </p>
               <BudgetMeter spent={spent} budget={trip.budget} track="hairline" />
             </>
-          ) : isOwner ? (
+          ) : (
             <button onClick={() => setTripSheetOpen(true)} className="press min-h-11 self-start type-label text-ink">
               Set a budget
             </button>
-          ) : null}
+          )}
           {!over && availablePerDay !== null && daysLeft !== null && (
             <p className="tabular type-body text-ash">
               {cash(availablePerDay)} available per day · {daysLeft} {daysLeft === 1 ? "day" : "days"} left, including today
-            </p>
-          )}
-          {isShared && (
-            <p className="type-body-sm text-ash">
-              Group budget · includes everyone’s expenses. This tracks spending, not who owes whom.
             </p>
           )}
         </section>
@@ -261,7 +298,6 @@ export function TripDetail() {
                 if (showFilters) {
                   setFiltersOpen(false);
                   setCategoryFilter("");
-                  setPayerFilter("");
                 } else setFiltersOpen(true);
               }}
             >
@@ -291,23 +327,13 @@ export function TripDetail() {
             )}
             {showFilters && (
               <Reveal key="filters">
-                <div id="ledger-filters" className={cx("grid gap-2", isShared && "grid-cols-2")}>
+                <div id="ledger-filters" className="grid gap-2">
                   <PillSelect label="Category" value={categoryFilter} onChange={setCategoryFilter}>
                     <option value="">All categories</option>
                     {CATEGORY_LIST.map((category) => (
                       <option key={category.key} value={category.key}>{category.label}</option>
                     ))}
                   </PillSelect>
-                  {isShared && (
-                    <PillSelect label="Paid by" value={payerFilter} onChange={setPayerFilter}>
-                      <option value="">All travellers</option>
-                      {membership.members.map((member) => (
-                        <option key={member.user_id} value={member.user_id}>
-                          {member.is_you ? "You" : member.display_name ?? "Traveller"}
-                        </option>
-                      ))}
-                    </PillSelect>
-                  )}
                 </div>
               </Reveal>
             )}
@@ -323,7 +349,6 @@ export function TripDetail() {
                 onClick={() => {
                   setSearch("");
                   setCategoryFilter("");
-                  setPayerFilter("");
                 }}
               >
                 Clear filters
@@ -351,7 +376,7 @@ export function TripDetail() {
                           key={expense.id}
                           expense={expense}
                           currency={trip.currency}
-                          canDelete={expense.user_id === user?.id}
+                          canDelete
                           onDelete={deleteExpense}
                           onSelect={openEdit}
                         />
@@ -363,29 +388,29 @@ export function TripDetail() {
             </div>
           )}
         </section>
+        </div>
+        )}
       </motion.div>
+
+      <PlanItemSheet
+        open={planSheetOpen}
+        onClose={() => setPlanSheetOpen(false)}
+        editing={editingPlan}
+        defaultDate={planDate}
+        onCreate={addPlanItem}
+        onUpdate={updatePlanItem}
+        onDelete={deletePlanItem}
+      />
 
       <ExpenseSheet
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         currency={trip.currency}
         tripId={trip.id}
-        readOnly={!!editing && editing.user_id !== user?.id}
-        payer={editing ? payerNames.get(editing.user_id) : undefined}
         editing={editing}
         onCreate={addExpense}
         onUpdate={updateExpense}
         onDelete={deleteExpense}
-      />
-
-      <ShareSheet
-        open={shareOpen}
-        onClose={() => setShareOpen(false)}
-        tripName={trip.name}
-        shareCode={trip.share_code}
-        isOwner={isOwner}
-        membership={membership}
-        onLeave={() => void leave()}
       />
 
       <TripSheet
@@ -402,8 +427,8 @@ export function TripDetail() {
         title={`Delete ${trip.name}?`}
       >
         <p className="type-body text-ash">
-          This removes the trip and all{" "}
-          <span className="tabular text-ink">{expenses.length}</span> expenses on it for every traveller.
+          This removes the trip, its plan, and all{" "}
+          <span className="tabular text-ink">{expenses.length}</span> expenses on it.
           It cannot be undone.
         </p>
         <div className="mt-6 flex gap-3">
@@ -417,18 +442,62 @@ export function TripDetail() {
       </Sheet>
 
       {/* Floats bottom-right, as on the phones; the page pads its foot so the
-          last amount is never hidden under it. */}
+          last row is never hidden under it. It adds to whichever view is showing. */}
       <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[700px] justify-end px-6 safe-b">
         <Button
           variant="accent"
-          onClick={openNew}
+          onClick={view === "plan" ? () => openNewPlan(defaultPlanDate(trip)) : openNew}
           className="pointer-events-auto min-w-[170px] shadow-float"
         >
           <Plus size={18} weight="bold" />
-          Add expense
+          {view === "plan" ? "Add to plan" : "Add expense"}
         </Button>
       </div>
     </main>
+  );
+}
+
+/**
+ * Plan or Budget: a two-segment control on a cloud track, the chosen segment
+ * lifted onto white. Arrow keys move between the tabs, as a tablist should.
+ */
+function ViewSwitch({ view, onChange }: { view: View; onChange: (view: View) => void }) {
+  const tabs: { key: View; label: string; icon: React.ReactNode }[] = [
+    { key: "plan", label: "Plan", icon: <MapTrifold size={16} weight="bold" aria-hidden /> },
+    { key: "budget", label: "Budget", icon: <Wallet size={16} weight="bold" aria-hidden /> },
+  ];
+  function onKeyDown(e: React.KeyboardEvent) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next = view === "plan" ? "budget" : "plan";
+    onChange(next);
+    document.getElementById(`tab-${next}`)?.focus();
+  }
+  return (
+    <div role="tablist" aria-label="Trip view" onKeyDown={onKeyDown} className="grid grid-cols-2 gap-1 rounded-pill bg-cloud p-1">
+      {tabs.map((tab) => {
+        const selected = view === tab.key;
+        return (
+          <button
+            key={tab.key}
+            id={`tab-${tab.key}`}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={`trip-${tab.key}`}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(tab.key)}
+            className={cx(
+              "press inline-flex min-h-11 items-center justify-center gap-2 rounded-pill type-label transition-colors",
+              selected ? "bg-canvas text-ink shadow-[0_1px_3px_rgb(0_0_0/0.08)]" : "text-ash hover:text-ink",
+            )}
+          >
+            {tab.icon}
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -475,17 +544,14 @@ function PillSelect({
 
 function TopBar({
   onBack,
-  onShare,
   onEdit,
   onDelete,
 }: {
   onBack: () => void;
-  onShare?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
 }) {
   const items = [
-    onShare && { label: "Travellers & sharing", icon: <UsersThree size={18} />, onSelect: onShare },
     onEdit && { label: "Edit trip", icon: <PencilSimple size={18} />, onSelect: onEdit },
     onDelete && { label: "Delete trip", icon: <Trash size={18} />, onSelect: onDelete, destructive: true },
   ].filter((item) => !!item);
@@ -498,11 +564,6 @@ function TopBar({
       {items.length > 0 && <Menu label="Trip options" icon={<DotsThree size={22} weight="bold" />} items={items} />}
     </header>
   );
-}
-
-/** "Rosalind Mbeki" -> "Rosalind"; a read-only entry names its payer by one word. */
-function firstName(name: string | null) {
-  return name?.trim().split(/\s+/)[0] ?? "Someone";
 }
 
 function groupByDay(expenses: Expense[]) {
