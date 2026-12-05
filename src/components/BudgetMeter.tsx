@@ -7,12 +7,15 @@ export const BudgetMeter = memo(function BudgetMeter({
   budget,
   track = "cloud",
   showLabel = false,
+  label = "Budget used",
 }: {
   spent: number;
   budget: number;
   /** Hairline when the rail sits on a cloud panel, so it still reads. */
   track?: "cloud" | "hairline";
   showLabel?: boolean;
+  /** What the filled part means, for screen readers: "Budget used" unless it is a projection. */
+  label?: string;
 }) {
   if (budget <= 0) return null;
 
@@ -26,12 +29,12 @@ export const BudgetMeter = memo(function BudgetMeter({
       aria-valuenow={Math.min(percentage, 100)}
       aria-valuemin={0}
       aria-valuemax={100}
-      aria-label="Budget used"
-      aria-valuetext={`${percentage}% of budget used`}
+      aria-label={label}
+      aria-valuetext={`${percentage}% of budget ${label === "Budget used" ? "used" : "projected"}`}
     >
       {showLabel && (
         <div className="mb-2 flex items-baseline justify-between">
-          <span className="type-body-sm text-ash">Budget used</span>
+          <span className="type-body-sm text-ash">{label}</span>
           <span className="tabular type-label text-ash">{percentage}%</span>
         </div>
       )}

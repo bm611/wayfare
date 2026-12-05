@@ -63,5 +63,13 @@ export function usePlanItems(tripId: string | undefined) {
     setItems((prev) => prev.filter((item) => item.id !== id));
   }, [setItems]);
 
-  return { items, loading, error, reload, addItem, updateItem, deleteItem };
+  // The database unlinks an item when its expense is deleted (ON DELETE SET
+  // NULL); this mirrors that locally so the plan does not need a reload.
+  const forgetExpense = useCallback((expenseId: string) => {
+    setItems((prev) => prev.some((item) => item.expense_id === expenseId)
+      ? prev.map((item) => (item.expense_id === expenseId ? { ...item, expense_id: null } : item))
+      : prev);
+  }, [setItems]);
+
+  return { items, loading, error, reload, addItem, updateItem, deleteItem, forgetExpense };
 }

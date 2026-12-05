@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef } from "react";
 import { motion } from "motion/react";
-import { MapTrifold, Plus } from "@phosphor-icons/react";
+import { CheckCircle, MapTrifold, Plus } from "@phosphor-icons/react";
 import { IconButton } from "./Brand";
+import { BudgetMeter } from "./BudgetMeter";
 import { EmptyState, ErrorNote, ExpenseRowSkeleton } from "./States";
 import { CATEGORIES } from "../lib/categories";
 import { cx } from "../lib/cx";
-import { parseDay, todayISO } from "../lib/format";
-import { entryWhen, layoutPlan, nextEntryId } from "../lib/plan";
+import { money, parseDay, symbolFor, todayISO } from "../lib/format";
+import { entryWhen, layoutPlan, nextEntryId, planCosts } from "../lib/plan";
 import type { PlanDay, PlanEntry } from "../lib/plan";
-import type { PlanItem, Trip } from "../lib/types";
+import type { Expense, PlanItem, Trip } from "../lib/types";
 
 /** "Sat, Sep 5" */
 function longDay(iso: string) {
@@ -23,6 +24,7 @@ function nowHHMM() {
 export function PlanView({
   trip,
   items,
+  expenses,
   loading,
   error,
   onRetry,
@@ -31,6 +33,8 @@ export function PlanView({
 }: {
   trip: Trip;
   items: PlanItem[];
+  /** The trip's ledger: what paid items really cost, and what is spent so far. */
+  expenses: Expense[];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -39,6 +43,10 @@ export function PlanView({
   onSelect: (item: PlanItem) => void;
 }) {
   const layout = useMemo(() => layoutPlan(items, trip), [items, trip]);
+  const amounts = useMemo(() => new Map(expenses.map((e) => [e.id, e.amount])), [expenses]);
+  const costs = useMemo(() => planCosts(items, amounts), [items, amounts]);
+  const spent = useMemo(() => expenses.reduce((sum, e) => sum + e.amount, 0), [expenses]);
+  const cash = (value: number) => `${symbolFor(trip.currency)}${money(value)}`;
   const today = todayISO();
   const todayInTrip = layout.days.find((day) => day.date === today && day.dayNumber !== null);
   const next = todayInTrip ? nextEntryId(todayInTrip, nowHHMM()) : null;
@@ -66,12 +74,14 @@ export function PlanView({
 
   const renderDays = (days: PlanDay[]) => days.map((day) => (
     <DaySection key={day.date} day={day} isToday={day.date === today} next={day.date === today ? next : null}
-      onAdd={onAdd} onSelect={onSelect} />
+      amounts={amounts} cash={cash} onAdd={onAdd} onSelect={onSelect} />
   ));
 
   return (
     <div className="flex flex-col gap-7">
       {error && <ErrorNote message={error} onRetry={onRetry} />}
+
+      {costs.costed > 0 && <CostPanel spent={spent} unpaid={costs.unpaid} budget={trip.budget} cash={cash} />}
 
       {items.length === 0 && !error && (
         <EmptyState
@@ -105,13 +115,48 @@ export function PlanView({
           ) : (
             <ul className="flex flex-col">
               {layout.unscheduled.map((item) => (
-                <EntryRow key={item.id} entry={{ item, role: "single", index: 1, span: 1 }} onSelect={onSelect} />
+                <EntryRow key={item.id} entry={{ item, role: "single", index: 1, span: 1 }} amounts={amounts} cash={cash} onSelect={onSelect} />
               ))}
             </ul>
           )}
         </Group>
       )}
     </div>
+  );
+}
+
+/**
+ * Where the trip is heading: what has been spent, plus every estimate in the
+ * plan not paid yet. Paid plan items are already in the spending, at what they
+ * really cost, so nothing is counted twice.
+ */
+function CostPanel({ spent, unpaid, budget, cash }: {
+  spent: number;
+  unpaid: number;
+  budget: number;
+  cash: (value: number) => string;
+}) {
+  const projected = Math.round((spent + unpaid) * 100) / 100;
+  const hasBudget = budget > 0;
+  const over = hasBudget && projected > budget;
+  return (
+    <section aria-label="Plan costs" className="flex flex-col gap-3 rounded-card bg-cloud p-5">
+      <p className="type-body text-ash">{over ? "On course to go over budget" : "On course to cost"}</p>
+      <p className={cx("tabular type-display", over ? "text-error" : "text-ink")}>{cash(projected)}</p>
+      <p className="tabular type-body text-ash">
+        {cash(spent)} spent · {cash(unpaid)} still to pay
+      </p>
+      {hasBudget && (
+        <>
+          <BudgetMeter spent={projected} budget={budget} track="hairline" label="Budget projected" />
+          <p className="tabular type-body text-ash">
+            {over
+              ? `${cash(projected - budget)} over the ${cash(budget)} budget`
+              : `${cash(budget - projected)} left in the ${cash(budget)} budget`}
+          </p>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -131,12 +176,16 @@ function DaySection({
   day,
   isToday,
   next,
+  amounts,
+  cash,
   onAdd,
   onSelect,
 }: {
   day: PlanDay;
   isToday: boolean;
   next: string | null;
+  amounts: ReadonlyMap<string, number>;
+  cash: (value: number) => string;
   onAdd: (date: string) => void;
   onSelect: (item: PlanItem) => void;
 }) {
@@ -161,7 +210,7 @@ function DaySection({
         <ul className="flex flex-col">
           {day.entries.map((entry) => {
             const key = `${entry.item.id}:${entry.role}`;
-            return <EntryRow key={key} entry={entry} isNext={key === next} onSelect={onSelect} />;
+            return <EntryRow key={key} entry={entry} isNext={key === next} amounts={amounts} cash={cash} onSelect={onSelect} />;
           })}
         </ul>
       )}
@@ -169,8 +218,17 @@ function DaySection({
   );
 }
 
-function EntryRow({ entry, isNext = false, onSelect }: { entry: PlanEntry; isNext?: boolean; onSelect: (item: PlanItem) => void }) {
+function EntryRow({ entry, isNext = false, amounts, cash, onSelect }: {
+  entry: PlanEntry;
+  isNext?: boolean;
+  amounts: ReadonlyMap<string, number>;
+  cash: (value: number) => string;
+  onSelect: (item: PlanItem) => void;
+}) {
   const { item, role } = entry;
+  // The cost shows once, where the item begins, not on every night of a stay.
+  const paid = item.expense_id ? amounts.get(item.expense_id) : undefined;
+  const showCost = role === "single" || role === "start";
   const meta = CATEGORIES[item.kind] ?? CATEGORIES.other;
   const Icon = meta.icon;
   const route = item.details.from && item.details.to ? `${item.details.from} → ${item.details.to}` : null;
@@ -204,7 +262,24 @@ function EntryRow({ entry, isNext = false, onSelect }: { entry: PlanEntry; isNex
           </span>
           {detail && <span className="tabular block truncate type-body text-ash">{detail}</span>}
         </span>
-        {isNext && <span className="shrink-0 type-label-sm text-accent-ink">Next</span>}
+        {(isNext || (showCost && (paid !== undefined || item.estimated_cost !== null))) && (
+          <span className="flex shrink-0 flex-col items-end gap-0.5">
+            {showCost && paid !== undefined ? (
+              <span className="tabular inline-flex items-center gap-1 type-label text-ink">
+                <CheckCircle size={14} weight="fill" className="text-accent-ink" aria-hidden />
+                <span className="sr-only">Paid </span>
+                {cash(paid)}
+              </span>
+            ) : showCost && item.estimated_cost !== null ? (
+              <span className="tabular type-body text-ash">
+                <span className="sr-only">Estimated </span>
+                <span aria-hidden>est. </span>
+                {cash(item.estimated_cost)}
+              </span>
+            ) : null}
+            {isNext && <span className="type-label-sm text-accent-ink">Next</span>}
+          </span>
+        )}
       </button>
     </motion.li>
   );

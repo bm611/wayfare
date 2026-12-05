@@ -54,7 +54,10 @@ async function mockApp(page, options = {}) {
         { ...trip, id: 'upcoming', name: 'Autumn in Kyoto', start_date: '2026-10-01', end_date: '2026-10-10' },
         { ...trip, id: 'past', name: 'Summer in Rome', start_date: '2026-07-01', end_date: '2026-07-07' },
         { ...trip, id: 'open', name: 'Next adventure', start_date: null, end_date: null },
-      ].map((item) => ({ ...item, spent: item.id === trip.id ? rows.reduce((sum, row) => sum + row.amount, 0) : 0, entries: item.id === trip.id ? rows.length : 0 }));
+      ].map((item) => ({
+        ...item, spent: item.id === trip.id ? rows.reduce((sum, row) => sum + row.amount, 0) : 0, entries: item.id === trip.id ? rows.length : 0,
+        planned_unpaid: item.id === trip.id ? planRows.filter((row) => !row.expense_id).reduce((sum, row) => sum + (row.estimated_cost ?? 0), 0) : 0,
+      }));
     } else if (url.pathname.endsWith('/trips')) {
       if (request.method() === 'PATCH') Object.assign(currentTrip, body);
       data = url.searchParams.has('id') ? currentTrip : [currentTrip,
@@ -83,6 +86,12 @@ async function mockApp(page, options = {}) {
         const id = url.searchParams.get('id').replace('eq.', '');
         rows = rows.map((row) => row.id === id ? { ...row, ...body } : row);
         data = rows.find((row) => row.id === id);
+      } else if (request.method() === 'DELETE') {
+        const id = url.searchParams.get('id').replace('eq.', '');
+        rows = rows.filter((row) => row.id !== id);
+        // As the database does: the plan item it paid for becomes unpaid.
+        planRows = planRows.map((row) => row.expense_id === id ? { ...row, expense_id: null } : row);
+        data = [];
       } else data = rows;
     } else if (url.pathname.endsWith('/profiles')) data = [{ id: user.id, display_name: 'Alex' }];
     else if (url.pathname.endsWith('/user')) data = user;
@@ -502,4 +511,106 @@ test('a finished trip opens on what it cost; an empty undated plan says what to 
   await expect(page.getByText('Nothing planned yet')).toBeVisible();
   await expect(page.getByRole('region', { name: /^Day / })).toHaveCount(0);
   await capture(page, { path: testInfo.outputPath('plan-empty.png'), fullPage: true });
+});
+
+test('the plan counts toward the budget, and a plan item is paid in two taps', async ({ page }, testInfo) => {
+  const costedPlan = [
+    { kind: 'stays', title: 'Hotel Avenida', start_date: '2026-09-03', start_time: '15:00', end_date: '2026-09-06', end_time: '11:00', estimated_cost: 480 },
+    { kind: 'activities', title: 'Gulbenkian Museum', start_date: '2026-09-04', start_time: '14:00', estimated_cost: 25, expense_id: 'museum' },
+    { kind: 'transport', title: 'Train to Porto', start_date: '2026-09-06', start_time: '12:39', estimated_cost: 32 },
+    { kind: 'food', title: 'Fado dinner', start_date: '2026-09-07', start_time: '20:30' },
+  ];
+  const requests = await mockApp(page, { plan: costedPlan });
+
+  // The trip list knows what is planned but unpaid.
+  await page.goto('/');
+  await expect(page.locator('a[href="/trip/lisbon"]')).toContainText('€512 more planned');
+
+  await page.locator('a[href="/trip/lisbon"]').click();
+  const panel = page.getByRole('region', { name: 'Plan costs' });
+  // Spent €360 (the museum's real €30 among it) + €480 + €32 still to pay.
+  await expect(panel).toContainText('On course to cost');
+  await expect(panel).toContainText('€872.00');
+  await expect(panel).toContainText('€360.00 spent · €512.00 still to pay');
+  await expect(panel).toContainText('€628.00 left in the €1,500.00 budget');
+  await expect(panel.getByRole('meter', { name: 'Budget projected' })).toHaveAttribute('aria-valuetext', '58% of budget projected');
+  await expect(page.getByRole('region', { name: 'Day 2, Fri, Sep 4' }).getByRole('button', { name: /^Gulbenkian Museum/ })).toContainText('Paid €30.00');
+  const hotelCheckIn = page.getByRole('region', { name: 'Day 1, Thu, Sep 3' }).getByRole('button', { name: /^Hotel Avenida/ });
+  await expect(hotelCheckIn).toContainText('est. €480.00');
+  await expect(hotelCheckIn).toHaveAccessibleName(/Estimated €480\.00$/);
+  await expect(page.getByRole('region', { name: 'Day 2, Fri, Sep 4' }).getByRole('button', { name: /^Hotel Avenida/ })).not.toContainText('€');
+  await expect(page.getByRole('button', { name: /^Fado dinner/ })).not.toContainText('€');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capture(page, { path: testInfo.outputPath('plan-costs.png') });
+
+  // Paying for the hotel: the expense form arrives filled in from the plan.
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('region', { name: 'Day 2, Fri, Sep 4' }).getByRole('button', { name: /^Hotel Avenida/ }).click();
+  await expect(dialog.getByLabel('Estimated cost')).toHaveValue('480');
+  await dialog.getByRole('button', { name: 'Paid? Log as expense' }).click();
+  await expect(dialog.getByLabel('For', { exact: true })).toHaveValue('Hotel Avenida');
+  await expect(dialog.getByLabel('Amount', { exact: true })).toHaveValue('480');
+  await expect(dialog.getByLabel('Paid in')).toHaveValue('EUR');
+  await expect(dialog.getByRole('button', { name: 'Stays' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByLabel('Date', { exact: true })).toHaveValue('2026-09-03');
+  await dialog.getByLabel('Amount', { exact: true }).fill('495');
+  await capture(page, { path: testInfo.outputPath('plan-pay.png') });
+  await dialog.getByRole('button', { name: 'Add to the ledger' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const expensePost = requests.find((r) => r.path.endsWith('/expenses') && r.method === 'POST');
+  expect(expensePost.body).toMatchObject({ title: 'Hotel Avenida', amount: 495, category: 'stays', spent_on: '2026-09-03' });
+  const link = requests.find((r) => r.path.endsWith('/plan_items') && r.method === 'PATCH');
+  expect(link.body).toEqual({ expense_id: 'new-6' });
+  // No change was made to the hotel itself, so it was not written before paying.
+  expect(requests.filter((r) => r.path.endsWith('/plan_items') && r.method === 'PATCH')).toHaveLength(1);
+  await expect(panel).toContainText('€855.00 spent · €32.00 still to pay');
+  await expect(page.getByRole('region', { name: 'Day 1, Thu, Sep 3' }).getByRole('button', { name: /^Hotel Avenida/ })).toContainText('Paid €495.00');
+
+  // Once paid, the item says so instead of offering to pay again.
+  await page.getByRole('region', { name: 'Day 1, Thu, Sep 3' }).getByRole('button', { name: /^Hotel Avenida/ }).click();
+  await expect(dialog).toContainText('Paid · €495.00');
+  await expect(dialog.getByRole('button', { name: /Log as expense/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+
+  // A new item can be added and paid in one go.
+  await page.getByRole('button', { name: 'Add to Mon, Sep 7' }).click();
+  await dialog.getByLabel('What', { exact: true }).fill('Tram 28 day pass');
+  await dialog.getByLabel('Estimated cost').fill('6.60');
+  await dialog.getByRole('button', { name: 'Paid already? Add and log as expense' }).click();
+  await expect(dialog.getByLabel('Amount', { exact: true })).toHaveValue('6.6');
+  // Sep 7 is still to come, so it is logged as spent today.
+  await expect(dialog.getByLabel('Date', { exact: true })).toHaveValue('2026-09-05');
+  await dialog.getByRole('button', { name: 'Add to the ledger' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Tram 28 day pass/ })).toContainText('Paid €6.60');
+
+  // In the ledger, the hotel is marked as paying for the plan.
+  await page.getByRole('tab', { name: 'Budget' }).click();
+  const hotelRow = page.locator('#ledger').getByRole('button', { name: /^Hotel Avenida/ });
+  await expect(hotelRow).toContainText('In plan');
+  await expect(page.locator('#ledger').getByRole('button', { name: /^Flights to Lisbon/ })).not.toContainText('In plan');
+
+  // Deleting the expense makes the plan item unpaid again, back at its estimate.
+  await hotelRow.click();
+  await dialog.getByRole('button', { name: 'Delete entry' }).click();
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Plan' }).click();
+  await expect(page.getByRole('region', { name: 'Day 1, Thu, Sep 3' }).getByRole('button', { name: /^Hotel Avenida/ })).toContainText('est. €480.00');
+  await expect(panel).toContainText('€512.00 still to pay');
+});
+
+test('a plan that would break the budget says so', async ({ page }) => {
+  await mockApp(page, { trip: { budget: 500 }, plan: [{ kind: 'stays', title: 'Hotel', start_date: '2026-09-06', estimated_cost: 300 }] });
+  await page.goto('/trip/lisbon');
+  const panel = page.getByRole('region', { name: 'Plan costs' });
+  await expect(panel).toContainText('On course to go over budget');
+  await expect(panel).toContainText('€160.00 over the €500.00 budget');
+  // An invalid estimate is caught before saving.
+  await page.getByRole('button', { name: /^Hotel/ }).click();
+  await page.getByRole('dialog').getByLabel('Estimated cost').fill('-20');
+  await page.getByRole('dialog').getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('dialog').getByText('Enter an amount, or leave it blank.')).toBeVisible();
 });

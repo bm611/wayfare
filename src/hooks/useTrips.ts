@@ -7,14 +7,22 @@ import { useAuth } from "./useAuth";
 import { useRemote } from "./useRemote";
 import { loadPages } from "../lib/pages";
 
-export type TripWithSpend = Trip & { spent: number; entries: number };
+export type TripWithSpend = Trip & {
+  spent: number;
+  entries: number;
+  /** Estimated costs of plan items not yet paid for. */
+  planned_unpaid: number;
+};
 
 export function useTrips() {
   const { user } = useAuth();
   const fetch = useCallback(async (signal: AbortSignal) => {
     const rows = await loadPages((from, to) => supabase.from("trip_summaries").select("*")
       .order("created_at", { ascending: false }).order("id").range(from, to).abortSignal(signal), signal);
-    return rows.map((trip) => ({ ...trip, budget: Number(trip.budget), spent: Number(trip.spent), entries: Number(trip.entries) }));
+    return rows.map((trip) => ({
+      ...trip, budget: Number(trip.budget), spent: Number(trip.spent), entries: Number(trip.entries),
+      planned_unpaid: Number(trip.planned_unpaid ?? 0),
+    }));
   }, []);
   const { data: trips, setData: setTrips, loading, error, reload: load } = useRemote<TripWithSpend[]>(user?.id, [], fetch);
 
@@ -27,7 +35,7 @@ export function useTrips() {
         .select()
         .single();
       if (err) throw err;
-      const trip: TripWithSpend = { ...data, budget: Number(data.budget), spent: 0, entries: 0 };
+      const trip: TripWithSpend = { ...data, budget: Number(data.budget), spent: 0, entries: 0, planned_unpaid: 0 };
       setTrips((prev) => [trip, ...prev]);
       return trip;
     },

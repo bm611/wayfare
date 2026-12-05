@@ -106,9 +106,10 @@ phases, web first:
 1. **Foundation** — done. The `plan_items` table, its rules and tests.
 2. **Web Plan tab** — done. A Plan / Budget switch on the trip page, one
    section per day, and a form for each kind of item.
-3. **Budget link** — estimated costs, a planned total against the budget, and
-   turning a plan item into an expense in one tap.
-4. **Android**, then **iOS**.
+3. **Budget link** — done. Estimated costs, a projected total against the
+   budget, and turning a plan item into an expense in two taps.
+4. **Android** — the Plan tab is in (see below); costs and paying for items
+   are web-only so far. Then **iOS**.
 
 One table holds every kind of item (`flights`, `stays`, `activities`,
 `transport`, `food`, `other` — the expense categories, minus shopping, so a paid
@@ -141,6 +142,29 @@ is a line-for-line port in `android/app/src/main/java/com/wayfare/app/core/Plan.
 with `PlanTest.kt` mirroring `tests/unit/plan.mjs`. The plan is cached in Room
 (schema version 3) so the itinerary still opens offline; adding, editing and
 removing items needs a connection.
+
+### Plan and budget
+
+- A plan item can carry an **estimated cost**, in the trip's currency. It shows
+  once, where the item begins (check-in, not every night).
+- **Paying for an item**: *Paid? Log as expense* in the item's sheet opens the
+  expense form filled in from it (title, category, estimate as the amount). It
+  is dated the day the item happens, or today if that is still to come — a
+  hotel booked a month ahead is money spent now. Saving links the expense to
+  the item through `plan_items.expense_id`. A new item can be added and paid in
+  one go.
+- A paid item shows what was **really paid**, with a tick, and its sheet says
+  so instead of offering to pay again. The expense is marked *In plan* in the
+  ledger. Deleting the expense makes the item unpaid again, back at its
+  estimate (the database does this with `ON DELETE SET NULL`). Deleting the
+  item leaves the expense alone.
+- The top of the plan shows where the trip is heading: **spent so far plus
+  every estimate not yet paid**, against the budget. Paid items are already in
+  the spending, at their real cost, so nothing is counted twice.
+- `trip_summaries.planned_unpaid` carries the unpaid estimates to the trip
+  list, which shows "€512 more planned" on trips still to come or under way.
+- Web only for now: the Android app neither shows costs nor offers to log an
+  item as an expense, though it keeps `estimated_cost` and `expense_id` intact.
 
 Dates and times are **local wall-clock values with no time zone**, read exactly
 as a ticket prints them, so nothing moves when the phone changes zone mid-trip.

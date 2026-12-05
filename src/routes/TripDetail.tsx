@@ -18,6 +18,7 @@ import { BudgetMeter } from "../components/BudgetMeter";
 import { CategorySplit } from "../components/CategorySplit";
 import { ExpenseRow } from "../components/ExpenseRow";
 import { ExpenseSheet } from "../components/ExpenseSheet";
+import type { ExpensePrefill } from "../components/ExpenseSheet";
 import { Sheet } from "../components/Sheet";
 import { Button } from "../components/Button";
 import { IconButton } from "../components/Brand";
@@ -26,6 +27,7 @@ import { TripSheet } from "../components/TripSheet";
 import { PlanView } from "../components/PlanView";
 import { PlanItemSheet } from "../components/PlanItemSheet";
 import { CATEGORY_LIST } from "../lib/categories";
+import { expenseDateFor } from "../lib/plan";
 import { EmptyState, ErrorNote, ExpenseRowSkeleton } from "../components/States";
 import { useExpenses } from "../hooks/useExpenses";
 import { usePlanItems } from "../hooks/usePlanItems";
@@ -77,7 +79,16 @@ export function TripDetail() {
     addItem: addPlanItem,
     updateItem: updatePlanItem,
     deleteItem: deletePlanItem,
+    forgetExpense,
   } = usePlanItems(id);
+  // Expenses that paid for something on the plan, to mark them in the ledger.
+  const planExpenseIds = useMemo(
+    () => new Set(planItems.flatMap((item) => (item.expense_id ? [item.expense_id] : []))),
+    [planItems],
+  );
+  // A new expense started from a plan item: what to fill in, and which item it pays for.
+  const [expensePrefill, setExpensePrefill] = useState<ExpensePrefill | null>(null);
+  const [payingFor, setPayingFor] = useState<string | null>(null);
   const [planSheetOpen, setPlanSheetOpen] = useState(false);
   const [editingPlan, setEditingPlan] = useState<PlanItem | null>(null);
   const [planDate, setPlanDate] = useState("");
@@ -162,12 +173,50 @@ export function TripDetail() {
 
   function openNew() {
     setEditing(null);
+    setExpensePrefill(null);
+    setPayingFor(null);
     setSheetOpen(true);
   }
 
   function openEdit(expense: Expense) {
     setEditing(expense);
+    setExpensePrefill(null);
+    setPayingFor(null);
     setSheetOpen(true);
+  }
+
+  /** The plan sheet hands over a saved item; the expense sheet takes it from there. */
+  function logPlanExpense(item: PlanItem) {
+    setPlanSheetOpen(false);
+    setEditing(null);
+    setExpensePrefill({
+      title: item.title,
+      amount: item.estimated_cost,
+      category: item.kind,
+      spentOn: expenseDateFor(item, todayISO()),
+    });
+    setPayingFor(item.id);
+    setSheetOpen(true);
+  }
+
+  async function createExpense(input: Parameters<typeof addExpense>[0]) {
+    const created = await addExpense(input);
+    if (payingFor) {
+      const itemId = payingFor;
+      setPayingFor(null);
+      try {
+        await updatePlanItem(itemId, { expense_id: created.id });
+      } catch {
+        // The expense is saved either way; a fresh read shows the plan as it really is.
+        void reloadPlan();
+      }
+    }
+    return created;
+  }
+
+  async function removeExpense(expenseId: string) {
+    await deleteExpense(expenseId);
+    forgetExpense(expenseId);
   }
 
   async function confirmDelete() {
@@ -219,6 +268,7 @@ export function TripDetail() {
             <PlanView
               trip={trip}
               items={planItems}
+              expenses={expenses}
               loading={planLoading}
               error={planError}
               onRetry={() => void reloadPlan()}
@@ -377,7 +427,8 @@ export function TripDetail() {
                           expense={expense}
                           currency={trip.currency}
                           canDelete
-                          onDelete={deleteExpense}
+                          inPlan={planExpenseIds.has(expense.id)}
+                          onDelete={removeExpense}
                           onSelect={openEdit}
                         />
                       ))}
@@ -397,9 +448,12 @@ export function TripDetail() {
         onClose={() => setPlanSheetOpen(false)}
         editing={editingPlan}
         defaultDate={planDate}
+        currency={trip.currency}
+        paidAmount={editingPlan?.expense_id ? expenses.find((e) => e.id === editingPlan.expense_id)?.amount : undefined}
         onCreate={addPlanItem}
         onUpdate={updatePlanItem}
         onDelete={deletePlanItem}
+        onLogExpense={logPlanExpense}
       />
 
       <ExpenseSheet
@@ -408,9 +462,10 @@ export function TripDetail() {
         currency={trip.currency}
         tripId={trip.id}
         editing={editing}
-        onCreate={addExpense}
+        prefill={expensePrefill}
+        onCreate={createExpense}
         onUpdate={updateExpense}
-        onDelete={deleteExpense}
+        onDelete={removeExpense}
       />
 
       <TripSheet
