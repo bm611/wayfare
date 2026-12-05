@@ -9,7 +9,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -28,8 +34,6 @@ import com.wayfare.app.feature.AuthViewModel
 import com.wayfare.app.feature.TripDetailViewModel
 import com.wayfare.app.feature.TripsViewModel
 import com.wayfare.app.ui.AuthScreen
-import com.wayfare.app.ui.CanvasWhite
-import com.wayfare.app.ui.AccentInk
 import com.wayfare.app.ui.RecoveryScreen
 import com.wayfare.app.ui.TripDetailScreen
 import com.wayfare.app.ui.TripsScreen
@@ -48,7 +52,7 @@ class MainActivity : ComponentActivity() {
         handleIncoming(intent)
         setContent {
             WayfareTheme {
-                Box(Modifier.fillMaxSize().background(CanvasWhite)) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
                     WayfareApp(authViewModel, container)
                 }
             }
@@ -81,19 +85,31 @@ private fun WayfareApp(authViewModel: AuthViewModel, container: AppContainer) {
     val auth by authViewModel.state.collectAsStateWithLifecycle()
     when {
         auth.initializing -> Box(
-            Modifier.fillMaxSize().background(CanvasWhite).systemBarsPadding(),
+            Modifier.fillMaxSize().systemBarsPadding(),
             contentAlignment = Alignment.Center,
         ) {
-            CircularProgressIndicator(color = AccentInk)
+            ContainedLoadingIndicator()
         }
         auth.recovery -> Box(Modifier.fillMaxSize().systemBarsPadding()) {
             RecoveryScreen(auth, authViewModel)
         }
         auth.userId == null -> AuthScreen(auth, authViewModel, container)
-        else -> Box(Modifier.fillMaxSize().systemBarsPadding()) {
+        // Edge to edge: each screen's Scaffold and app bar take the system bar
+        // insets themselves, so their colour runs under the status bar.
+        else -> Box(Modifier.fillMaxSize()) {
             val accountId = requireNotNull(auth.userId)
             val navController = rememberNavController()
-            NavHost(navController = navController, startDestination = "trips") {
+            // Screens slide on the expressive spatial spring and fade on the effects one.
+            val slide = MaterialTheme.motionScheme.defaultSpatialSpec<IntOffset>()
+            val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            NavHost(
+                navController = navController,
+                startDestination = "trips",
+                enterTransition = { slideInHorizontally(slide) { it / 4 } + fadeIn(fade) },
+                exitTransition = { slideOutHorizontally(slide) { -it / 8 } + fadeOut(fade) },
+                popEnterTransition = { slideInHorizontally(slide) { -it / 8 } + fadeIn(fade) },
+                popExitTransition = { slideOutHorizontally(slide) { it / 4 } + fadeOut(fade) },
+            ) {
                 composable("trips") {
                     val tripsViewModel: TripsViewModel = viewModel(
                         key = "trips-$accountId",

@@ -1,38 +1,44 @@
 package com.wayfare.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,13 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,55 +68,12 @@ import com.wayfare.app.core.PlanRole
 import com.wayfare.app.core.TRANSPORT_MODES
 import com.wayfare.app.core.entryDetail
 import com.wayfare.app.core.hasEnd
-import com.wayfare.app.core.hhmm
 import com.wayfare.app.core.toDraft
 import com.wayfare.app.core.validatePlanDraft
-import com.wayfare.app.feature.TripView
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-/* ------------------------------------------------------------------ switch */
-
-/**
- * Plan or Budget: a two-segment control on a cloud track, the chosen segment
- * lifted onto canvas. Matches the web's ViewSwitch.
- */
-@Composable
-fun TripViewSwitch(view: TripView, onChange: (TripView) -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(50)).background(SoftCloud).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        listOf(
-            Triple(TripView.Plan, "Plan", Icons.Outlined.Map),
-            Triple(TripView.Budget, "Budget", Icons.Outlined.AccountBalanceWallet),
-        ).forEach { (value, label, icon) ->
-            val chosen = view == value
-            Row(
-                Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(50))
-                    .background(if (chosen) CanvasWhite else SoftCloud)
-                    .clickable { onChange(value) }
-                    .semantics {
-                        role = Role.Tab
-                        selected = chosen
-                    },
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(icon, null, Modifier.size(16.dp), tint = if (chosen) Ink else Ash)
-                Text(
-                    label,
-                    Modifier.padding(start = 8.dp),
-                    color = if (chosen) Ink else Ash,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        }
-    }
-}
 
 /* ------------------------------------------------------------------ list */
 
@@ -126,8 +86,8 @@ fun longDay(date: LocalDate): String = date.format(LONG_DAY)
 fun planDayKey(date: LocalDate) = "plan-day-$date"
 
 /**
- * The plan as rows of the trip page's list: one item per day, so the list keeps
- * its 24dp rhythm between days and can scroll straight to today.
+ * The plan as rows of the trip page's list: one item per day, so the page can
+ * scroll straight to today.
  */
 fun LazyListScope.planSection(
     layout: PlanLayout,
@@ -140,36 +100,24 @@ fun LazyListScope.planSection(
     onAdd: (LocalDate?) -> Unit,
     onSelect: (PlanItem) -> Unit,
 ) {
-    val pad = Modifier.padding(horizontal = 24.dp)
     if (loading) {
-        item(key = "plan-loading") { TripLoadingSkeleton(pad, showCover = false) }
+        item(key = "plan-loading") { LoadingState("Loading the plan") }
         return
     }
     error?.let {
         item(key = "plan-error") {
-            Column(pad) {
+            Column {
                 Notice(it, true)
-                TextButton(onClick = onRetry) { Text("Try again", color = Ink) }
+                TextButton(onClick = onRetry, shapes = ButtonDefaults.shapes()) { Text("Try again") }
             }
         }
     }
     if (!hasItems && error == null) item(key = "plan-empty") {
-        Column(
-            Modifier.fillMaxWidth().padding(vertical = 12.dp).padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                Modifier.size(56.dp).clip(CircleShape).background(SoftCloud),
-                contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Outlined.Map, null, tint = Ash, modifier = Modifier.size(24.dp)) }
-            Text("Nothing planned yet", Modifier.padding(top = 14.dp), style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Add flights, stays and things to do, and they fall into place day by day.",
-                Modifier.padding(top = 4.dp),
-                color = Ash,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
+        EmptyState(
+            Icons.Outlined.Map, MaterialShapes.Clover8Leaf,
+            title = "Nothing planned yet",
+            body = "Add flights, stays and things to do, and they fall into place day by day.",
+        )
     }
 
     fun days(list: List<PlanDay>) = list.forEach { day ->
@@ -180,41 +128,52 @@ fun LazyListScope.planSection(
                 nextKey = if (day.date == today) nextKey else null,
                 onAdd = onAdd,
                 onSelect = onSelect,
-                modifier = Modifier.animateItem().then(pad),
+                modifier = Modifier.animateItem(),
             )
         }
     }
 
     if (layout.before.isNotEmpty()) {
-        item(key = "plan-before") { GroupTitle("Before the trip", pad) }
+        item(key = "plan-before") { SectionHeader("Before the trip", Modifier.animateItem()) }
         days(layout.before)
     }
     days(layout.days)
     if (layout.after.isNotEmpty()) {
-        item(key = "plan-after") { GroupTitle("After the trip", pad) }
+        item(key = "plan-after") { SectionHeader("After the trip", Modifier.animateItem()) }
         days(layout.after)
     }
     if (layout.unscheduled.isNotEmpty() || hasItems) item(key = "plan-unscheduled") {
-        Column(pad) {
-            GroupTitle("Not scheduled yet") {
-                CircleIconButton(Icons.Outlined.Add, "Add an idea for later") { onAdd(null) }
+        Column(Modifier.animateItem()) {
+            SectionHeader("Not scheduled yet", count = layout.unscheduled.size.takeIf { it > 0 }) {
+                AddButton("Add an idea for later") { onAdd(null) }
             }
             if (layout.unscheduled.isEmpty()) {
-                Text("Ideas without a date wait here.", color = Ash, style = MaterialTheme.typography.bodyMedium)
+                QuietRow("Ideas without a date wait here.") { onAdd(null) }
             } else {
-                layout.unscheduled.forEach { item ->
-                    PlanEntryRow(PlanEntry(item, PlanRole.Single, 1, 1), isNext = false, onSelect = onSelect)
-                }
+                EntryGroup(layout.unscheduled.map { PlanEntry(it, PlanRole.Single, 1, 1) }, nextKey = null, onSelect = onSelect)
             }
         }
     }
 }
 
 @Composable
-private fun GroupTitle(title: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
-    Row(modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
-        action?.invoke()
+private fun AddButton(description: String, onClick: () -> Unit) {
+    FilledTonalIconButton(onClick = onClick, shape = MaterialShapes.Cookie4Sided.toShape()) {
+        Icon(Icons.Outlined.Add, description)
+    }
+}
+
+/** An empty slot that is itself the way to fill it. */
+@Composable
+private fun QuietRow(text: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Text(text, Modifier.padding(horizontal = 20.dp, vertical = 16.dp), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -229,81 +188,130 @@ private fun PlanDaySection(
 ) {
     val label = longDay(day.date)
     Column(modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            FlowRow(
+        Row(Modifier.padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
                 Modifier.weight(1f).semantics(mergeDescendants = true) {
                     heading()
                     contentDescription = listOfNotNull(
                         day.dayNumber?.let { "Day $it" }, label, if (isToday) "today" else null,
                     ).joinToString(", ")
                 },
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                day.dayNumber?.let { Text("Day $it", style = MaterialTheme.typography.titleMedium) }
-                Text(
-                    label,
-                    Modifier.align(Alignment.CenterVertically),
-                    color = if (day.dayNumber != null) Ash else Ink,
-                    style = if (day.dayNumber != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.titleMedium,
-                )
-                if (isToday) Text(
-                    "Today",
-                    Modifier.align(Alignment.CenterVertically).clip(RoundedCornerShape(4.dp))
-                        .background(Accent).padding(horizontal = 6.dp, vertical = 2.dp),
-                    color = OnAccent,
-                    style = MaterialTheme.typography.labelSmall,
-                )
+                DayBadge(day, isToday)
+                Column(Modifier.padding(start = 14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            day.dayNumber?.let { "Day $it" } ?: label,
+                            style = MaterialTheme.typography.titleLargeEmphasized,
+                        )
+                        if (isToday) Text(
+                            "Today",
+                            Modifier.padding(start = 10.dp).clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary)
+                                .padding(horizontal = 10.dp, vertical = 2.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelMediumEmphasized,
+                        )
+                    }
+                    if (day.dayNumber != null) Text(
+                        label,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
-            CircleIconButton(Icons.Outlined.Add, "Add to $label") { onAdd(day.date) }
+            AddButton("Add to $label") { onAdd(day.date) }
         }
         if (day.entries.isEmpty()) {
-            Text("Nothing planned", Modifier.padding(top = 2.dp), color = Ash, style = MaterialTheme.typography.bodyMedium)
+            QuietRow("Nothing planned") { onAdd(day.date) }
         } else {
-            day.entries.forEach { entry ->
-                PlanEntryRow(entry, isNext = entry.key == nextKey, onSelect = onSelect)
-            }
+            EntryGroup(day.entries, nextKey, onSelect)
         }
     }
 }
 
 /**
- * Same silhouette as an expense row: a glyph in a circle, the title, then when
- * and where. The next thing today takes the accent; a night in the middle of a
- * stay is quieter, since it is the backdrop to the day.
+ * The day's number in a nine-sided cookie. Today's is filled with the primary
+ * colour and turns slowly, the one moving thing on the plan.
  */
 @Composable
-private fun PlanEntryRow(entry: PlanEntry, isNext: Boolean, onSelect: (PlanItem) -> Unit) {
+private fun DayBadge(day: PlanDay, isToday: Boolean) {
+    val spin = if (isToday) rememberSpin(20_000) else ({ 0f })
+    val container = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer
+    val content = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
+    Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(52.dp)
+                .graphicsLayer { rotationZ = spin() }
+                .clip(MaterialShapes.Cookie9Sided.toShape())
+                .background(container),
+        )
+        val number = day.dayNumber
+        if (number != null) {
+            Text(number.toString(), color = content, style = MaterialTheme.typography.titleLargeEmphasized)
+        } else {
+            Icon(Icons.Outlined.Event, null, Modifier.size(22.dp), tint = content)
+        }
+    }
+}
+
+/** A day's entries as one segmented group: rounded at its ends, tight in the middle. */
+@Composable
+private fun EntryGroup(entries: List<PlanEntry>, nextKey: String?, onSelect: (PlanItem) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        entries.forEachIndexed { index, entry ->
+            PlanEntryItem(entry, index, entries.size, isNext = entry.key == nextKey, onSelect = onSelect)
+        }
+    }
+}
+
+/**
+ * A glyph in its category's shape, the title, then when and where. The next
+ * thing today is lifted into the primary container with its shape turning; a
+ * night in the middle of a stay is quieter, since it is the backdrop to the day.
+ */
+@Composable
+private fun PlanEntryItem(entry: PlanEntry, index: Int, count: Int, isNext: Boolean, onSelect: (PlanItem) -> Unit) {
     val item = entry.item
     val backdrop = entry.role == PlanRole.Middle
     val detail = entryDetail(entry)
-    Row(
-        Modifier.fillMaxWidth().clickable { onSelect(item) }.padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    val spin = if (isNext) rememberSpin() else ({ 0f })
+    SegmentedListItem(
+        onClick = { onSelect(item) },
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        colors = if (isNext) segmentColors(MaterialTheme.colorScheme.primaryContainer) else segmentColors(),
+        leadingContent = {
+            ShapedIcon(
+                categoryIcon(item.kind.category), categoryShape(item.kind.category),
+                contentDescription = item.kind.label,
+                containerColor = if (isNext) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = if (isNext) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                rotation = spin,
+            )
+        },
+        supportingContent = if (detail.isNotEmpty()) {
+            { Text(detail, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        } else null,
+        trailingContent = if (isNext) {
+            {
+                Text(
+                    "Next",
+                    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.labelMediumEmphasized,
+                )
+            }
+        } else null,
     ) {
-        Box(
-            Modifier.size(40.dp).clip(CircleShape).background(if (isNext) Accent else SoftCloud),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(categoryIcon(item.kind.category), item.kind.label, Modifier.size(18.dp), tint = if (isNext) OnAccent else Ink)
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(
-                item.title,
-                color = if (backdrop) Ash else Ink,
-                style = if (backdrop) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (detail.isNotEmpty()) Text(
-                detail,
-                color = Ash,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (isNext) Text("Next", color = AccentInk, style = MaterialTheme.typography.labelMedium)
+        Text(
+            item.title,
+            color = if (backdrop) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            style = if (backdrop) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -346,7 +354,6 @@ private fun detailLabel(key: String) = when (key) {
     else -> key
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlanItemFormDialog(
     item: PlanItem?,
@@ -404,101 +411,7 @@ fun PlanItemFormDialog(
     FormSheet(
         onDismissRequest = ::dismiss,
         canDismiss = !dirty && !busy,
-        title = { Text(if (item == null) "What's the plan?" else "Change the details", fontWeight = FontWeight.SemiBold) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                failure?.let { Notice(it, true) }
-                Text("Kind", color = Ash, style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    PlanKind.entries.forEach { kind ->
-                        FilterChip(
-                            selected = draft.kind == kind,
-                            onClick = { draft = draft.copy(kind = kind); errors = errors.copy(title = null) },
-                            label = { Text(kind.label) },
-                            leadingIcon = { Icon(categoryIcon(kind.category), null, Modifier.size(18.dp)) },
-                            shape = RoundedCornerShape(50),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Ink,
-                                selectedLabelColor = CanvasWhite,
-                                selectedLeadingIconColor = CanvasWhite,
-                            ),
-                        )
-                    }
-                }
-                WayfareInput(
-                    draft.title,
-                    { draft = draft.copy(title = it.take(120)); errors = errors.copy(title = null) },
-                    form.title,
-                    error = errors.title,
-                    helper = "For example, ${form.placeholder}",
-                )
-                fields.filter { it in MAIN_DETAILS }.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pair.forEach { DetailInput(it, Modifier.weight(1f)) }
-                        if (pair.size == 1) Box(Modifier.weight(1f))
-                    }
-                }
-                DateField(
-                    "${form.start} date",
-                    draft.startDate,
-                    { draft = draft.copy(startDate = it); errors = errors.copy(startTime = null, endDate = null, endTime = null) },
-                    Modifier.fillMaxWidth(),
-                )
-                if (draft.startDate == null) {
-                    Text("Leave blank to keep it as an idea for later.", color = Ash, style = MaterialTheme.typography.bodySmall)
-                }
-                TimeField(
-                    "${form.start} time",
-                    draft.startTime,
-                    { draft = draft.copy(startTime = it); errors = errors.copy(startTime = null, endTime = null) },
-                    error = errors.startTime,
-                )
-                if (form.end != null) {
-                    DateField(
-                        "${form.end} date",
-                        draft.endDate,
-                        { draft = draft.copy(endDate = it); errors = errors.copy(endDate = null, endTime = null) },
-                        Modifier.fillMaxWidth(),
-                        error = errors.endDate,
-                    )
-                    if (errors.endDate == null && form.endDateHint != null) {
-                        Text(form.endDateHint, color = Ash, style = MaterialTheme.typography.bodySmall)
-                    }
-                    TimeField(
-                        "${form.end} time",
-                        draft.endTime,
-                        { draft = draft.copy(endTime = it); errors = errors.copy(endTime = null) },
-                        error = errors.endTime,
-                    )
-                }
-                form.location?.let { label ->
-                    WayfareInput(
-                        draft.location, { draft = draft.copy(location = it.take(200)) }, label,
-                        helper = "Street, area or place name",
-                    )
-                }
-                TextButton(onClick = { more = !more }) {
-                    Text(
-                        if (more) "Hide more details" else "More details · booking reference, notes",
-                        color = AccentInk,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-                if (more) {
-                    fields.filter { it !in MAIN_DETAILS }.forEach { DetailInput(it) }
-                    WayfareInput(
-                        draft.confirmation, { draft = draft.copy(confirmation = it.take(60)) }, "Booking reference",
-                    )
-                    WayfareInput(
-                        draft.note, { draft = draft.copy(note = it.take(500)) }, "Note",
-                        minLines = 2, maxLines = 4,
-                    )
-                }
-                if (item != null && onDelete != null) {
-                    SecondaryButton("Remove from plan", Modifier.fillMaxWidth(), pill = true) { confirmDelete = true }
-                }
-            }
-        },
+        title = if (item == null) "What's the plan?" else "Change the details",
         confirmButton = {
             PrimaryButton(if (item == null) "Add to plan" else "Save changes", busy = busy) {
                 // A kind without an end never keeps one left over from another kind.
@@ -515,98 +428,150 @@ fun PlanItemFormDialog(
             }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = ::dismiss) { Text("Cancel") } },
-    )
-    if (confirmDelete && onDelete != null) AlertDialog(
-        onDismissRequest = { confirmDelete = false },
-        shape = RoundedCornerShape(14.dp),
-        title = { Text("Remove this from the plan?") },
-        text = { Text("This cannot be undone.") },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmDelete = false
-                scope.launch {
-                    busy = true
-                    onDelete()
-                        .onSuccess { onDismiss() }
-                        .onFailure { failure = it.message ?: "Could not remove that from the plan." }
-                    busy = false
-                }
-            }) { Text("Remove", color = ErrorRed, fontWeight = FontWeight.SemiBold) }
+    ) {
+        failure?.let { Notice(it, true) }
+        ChoiceLabel("Kind")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            PlanKind.entries.forEach { kind ->
+                FilterChip(
+                    selected = draft.kind == kind,
+                    onClick = { draft = draft.copy(kind = kind); errors = errors.copy(title = null) },
+                    label = { Text(kind.label) },
+                    leadingIcon = { Icon(categoryIcon(kind.category), null, Modifier.size(18.dp)) },
+                    shape = MaterialTheme.shapes.small,
+                )
+            }
+        }
+        WayfareInput(
+            draft.title,
+            { draft = draft.copy(title = it.take(120)); errors = errors.copy(title = null) },
+            form.title,
+            error = errors.title,
+            helper = "For example, ${form.placeholder}",
+        )
+        fields.filter { it in MAIN_DETAILS }.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { DetailInput(it, Modifier.weight(1f)) }
+                if (pair.size == 1) Box(Modifier.weight(1f))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            DateField(
+                "${form.start} date",
+                draft.startDate,
+                { draft = draft.copy(startDate = it); errors = errors.copy(startTime = null, endDate = null, endTime = null) },
+                Modifier.weight(1f),
+            )
+            TimeField(
+                "${form.start} time",
+                draft.startTime,
+                { draft = draft.copy(startTime = it); errors = errors.copy(startTime = null, endTime = null) },
+                Modifier.weight(1f),
+                error = errors.startTime,
+            )
+        }
+        if (draft.startDate == null) {
+            HelperText("Leave the date blank to keep it as an idea for later.")
+        }
+        if (form.end != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DateField(
+                    "${form.end} date",
+                    draft.endDate,
+                    { draft = draft.copy(endDate = it); errors = errors.copy(endDate = null, endTime = null) },
+                    Modifier.weight(1f),
+                    error = errors.endDate,
+                )
+                TimeField(
+                    "${form.end} time",
+                    draft.endTime,
+                    { draft = draft.copy(endTime = it); errors = errors.copy(endTime = null) },
+                    Modifier.weight(1f),
+                    error = errors.endTime,
+                )
+            }
+            if (errors.endDate == null && form.endDateHint != null) HelperText(form.endDateHint)
+        }
+        form.location?.let { label ->
+            WayfareInput(
+                draft.location, { draft = draft.copy(location = it.take(200)) }, label,
+                helper = "Street, area or place name",
+            )
+        }
+        TextButton(onClick = { more = !more }, shapes = ButtonDefaults.shapes()) {
+            Icon(if (more) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null, Modifier.size(20.dp))
+            Text(
+                if (more) "Hide more details" else "More details · booking reference, notes",
+                Modifier.padding(start = 8.dp),
+            )
+        }
+        AnimatedVisibility(
+            more,
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) + expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) + shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                fields.filter { it !in MAIN_DETAILS }.forEach { DetailInput(it) }
+                WayfareInput(
+                    draft.confirmation, { draft = draft.copy(confirmation = it.take(60)) }, "Booking reference",
+                )
+                WayfareInput(
+                    draft.note, { draft = draft.copy(note = it.take(500)) }, "Note",
+                    minLines = 2, maxLines = 4,
+                )
+            }
+        }
+        if (item != null && onDelete != null) {
+            DestructiveButton("Remove from plan", Modifier.fillMaxWidth(), Icons.Outlined.DeleteOutline) { confirmDelete = true }
+        }
+    }
+    if (confirmDelete && onDelete != null) ConfirmDialog(
+        title = "Remove this from the plan?",
+        text = "This cannot be undone.",
+        confirmLabel = "Remove",
+        icon = Icons.Outlined.DeleteOutline,
+        destructive = true,
+        dismissLabel = "Keep",
+        onDismiss = { confirmDelete = false },
+        onConfirm = {
+            confirmDelete = false
+            scope.launch {
+                busy = true
+                onDelete()
+                    .onSuccess { onDismiss() }
+                    .onFailure { failure = it.message ?: "Could not remove that from the plan." }
+                busy = false
+            }
         },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep") } },
     )
-    if (discard) AlertDialog(
-        onDismissRequest = { discard = false },
-        shape = RoundedCornerShape(14.dp),
-        title = { Text("Discard your changes?") },
-        text = { Text("This has not been saved to the plan.") },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Discard") } },
-        dismissButton = { TextButton(onClick = { discard = false }) { Text("Keep editing") } },
+    if (discard) DiscardDialog("This has not been saved to the plan.", onDiscard = onDismiss, onKeep = { discard = false })
+}
+
+@Composable
+private fun HelperText(text: String) {
+    Text(
+        text,
+        Modifier.padding(start = 16.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
     )
 }
 
 @Composable
 private fun ModePicker(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
     var open by remember { mutableStateOf(false) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(detailLabel(PlanDetail.MODE), color = Ash, style = MaterialTheme.typography.bodyMedium)
-        Box {
-            SecondaryButton(
-                TRANSPORT_MODES.firstOrNull { it.first == value }?.second ?: "Choose…",
-                Modifier.fillMaxWidth(),
-                pill = true,
-            ) { open = true }
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                DropdownMenuItem(text = { Text("Choose…") }, onClick = { onChange(""); open = false })
-                TRANSPORT_MODES.forEach { (mode, label) ->
-                    DropdownMenuItem(text = { Text(label) }, onClick = { onChange(mode); open = false })
-                }
+    Box(modifier) {
+        PickerField(
+            detailLabel(PlanDetail.MODE),
+            TRANSPORT_MODES.firstOrNull { it.first == value }?.second,
+            "Choose…",
+            Icons.Outlined.ArrowDropDown,
+        ) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, shape = MaterialTheme.shapes.large) {
+            DropdownMenuItem(text = { Text("Choose…") }, onClick = { onChange(""); open = false })
+            TRANSPORT_MODES.forEach { (mode, label) ->
+                DropdownMenuItem(text = { Text(label) }, onClick = { onChange(mode); open = false })
             }
         }
-    }
-}
-
-/** A wall-clock time with no zone, picked on a 24-hour dial to match how tickets print it. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TimeField(label: String, value: LocalTime?, onChange: (LocalTime?) -> Unit, modifier: Modifier = Modifier, error: String? = null) {
-    var open by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, color = Ash, style = MaterialTheme.typography.bodyMedium)
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .border(1.dp, if (error != null) ErrorRed else Hairline, RoundedCornerShape(8.dp))
-                .clickable { open = true }.padding(16.dp)
-                .semantics { contentDescription = "$label, ${value?.let(::hhmm) ?: "No time selected"}" },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(value?.let(::hhmm) ?: "Add a time", Modifier.weight(1f), color = if (value == null) Ash else Ink)
-            Icon(Icons.Outlined.Schedule, null, Modifier.size(18.dp), tint = Ash)
-        }
-        error?.let { FieldError(it) }
-    }
-    if (open) {
-        val picker = rememberTimePickerState(
-            initialHour = value?.hour ?: 9,
-            initialMinute = value?.minute ?: 0,
-            is24Hour = true,
-        )
-        AlertDialog(
-            onDismissRequest = { open = false },
-            shape = RoundedCornerShape(14.dp),
-            text = { TimePicker(picker) },
-            confirmButton = {
-                TextButton(onClick = {
-                    onChange(LocalTime.of(picker.hour, picker.minute))
-                    open = false
-                }) { Text("Use time", color = Ink, fontWeight = FontWeight.SemiBold) }
-            },
-            dismissButton = {
-                Row {
-                    if (value != null) TextButton(onClick = { onChange(null); open = false }) { Text("Clear") }
-                    TextButton(onClick = { open = false }) { Text("Cancel") }
-                }
-            },
-        )
     }
 }
