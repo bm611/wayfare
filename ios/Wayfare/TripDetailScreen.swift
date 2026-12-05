@@ -18,8 +18,14 @@ struct TripDetailScreen: View {
   @State private var sharing = false
   @State private var deleting = false
   @State private var busy = false
+  /// Plan or Budget; nil until chosen, which opens on the one the trip's phase suits.
+  @State private var tripView: TripView?
+  @State private var planEditing: PlanEditing?
+  /// During the trip the plan opens on today, once, so a later edit never yanks it back.
+  @State private var openedPlan = false
   private var trip: Trip? { store.trips.first { $0.id == tripId } }
   private var entries: [Expense] { store.expensesByTrip[tripId] ?? [] }
+  private var planItems: [PlanItem] { store.planItemsByTrip[tripId] ?? [] }
   private var filtered: [Expense] {
     entries.filter {
       (category.isEmpty || $0.category.rawValue == category)
@@ -51,6 +57,7 @@ struct TripDetailScreen: View {
       if let trip {
         let filtered = filtered
         let days = Dictionary(grouping: filtered, by: \.spentOn)
+        let current = tripView ?? TripView.initial(for: trip)
         ScrollViewReader { proxy in
           ScrollView {
             // Deliberately not lazy: with the ledger scrolled into view, growing it
@@ -59,76 +66,100 @@ struct TripDetailScreen: View {
             VStack(alignment: .leading, spacing: 24) {
               if let notice = store.notice { Notice(text: notice).padding(.horizontal, 24) }
               tripHeader(trip)
-              bookingPanel(trip).padding(.horizontal, 24)
-              if entries.contains(where: { $0.syncState != .failed }) {
-                VStack(alignment: .leading, spacing: 12) {
-                  Text("Spending by category").typeStyle(.headlineSmall)
-                    .accessibilityAddTraits(.isHeader)
-                  breakdown(trip) { picked in
-                    category = picked.rawValue
-                    filtersOpen = true
-                    withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(ledgerAnchor, anchor: .top) }
-                  }
-                }.padding(.horizontal, 24)
-              }
-              VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 4) {
-                  Text("Expenses").typeStyle(.headlineSmall)
-                  Spacer()
-                  CircleIconButton(
-                    symbol: "magnifyingglass", label: showSearch ? "Hide search" : "Show search",
-                    active: showSearch
-                  ) {
-                    if showSearch {
-                      searchOpen = false
-                      query = ""
-                    } else {
-                      searchOpen = true
-                    }
-                  }
-                  CircleIconButton(
-                    symbol: "line.3.horizontal.decrease",
-                    label: showFilters ? "Hide filters" : "Show filters", active: showFilters
-                  ) {
-                    if showFilters {
-                      filtersOpen = false
-                      category = ""
-                      payer = ""
-                    } else {
+              TripViewSwitch(selection: Binding(get: { current }, set: { tripView = $0 }))
+                .padding(.horizontal, 24)
+              if current == .plan {
+                PlanSection(
+                  trip: trip, items: planItems, error: store.planError,
+                  onRetry: { Task { await store.refresh() } },
+                  onAdd: { planEditing = PlanEditing(item: nil, date: $0 ?? "") },
+                  onSelect: { planEditing = PlanEditing(item: $0) }
+                ).padding(.horizontal, 24)
+              } else {
+                bookingPanel(trip).padding(.horizontal, 24)
+                if entries.contains(where: { $0.syncState != .failed }) {
+                  VStack(alignment: .leading, spacing: 12) {
+                    Text("Spending by category").typeStyle(.headlineSmall)
+                      .accessibilityAddTraits(.isHeader)
+                    breakdown(trip) { picked in
+                      category = picked.rawValue
                       filtersOpen = true
+                      withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(ledgerAnchor, anchor: .top) }
+                    }
+                  }.padding(.horizontal, 24)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                  HStack(spacing: 4) {
+                    Text("Expenses").typeStyle(.headlineSmall)
+                    Spacer()
+                    CircleIconButton(
+                      symbol: "magnifyingglass", label: showSearch ? "Hide search" : "Show search",
+                      active: showSearch
+                    ) {
+                      if showSearch {
+                        searchOpen = false
+                        query = ""
+                      } else {
+                        searchOpen = true
+                      }
+                    }
+                    CircleIconButton(
+                      symbol: "line.3.horizontal.decrease",
+                      label: showFilters ? "Hide filters" : "Show filters", active: showFilters
+                    ) {
+                      if showFilters {
+                        filtersOpen = false
+                        category = ""
+                        payer = ""
+                      } else {
+                        filtersOpen = true
+                      }
                     }
                   }
+                  if showSearch { searchField.transition(revealTransition) }
+                  if showFilters { filters.transition(revealTransition) }
+                }.padding(.horizontal, 24).id(ledgerAnchor)
+                if filtered.isEmpty {
+                  ledgerEmptyState
                 }
-                if showSearch { searchField.transition(revealTransition) }
-                if showFilters { filters.transition(revealTransition) }
-              }.padding(.horizontal, 24).id(ledgerAnchor)
-              if filtered.isEmpty {
-                ledgerEmptyState
-              }
-              ForEach(
-                Array(days.keys.sorted().reversed()),
-                id: \.self
-              ) { day in
-                Text(shortDate(day) ?? day).typeStyle(.labelMedium).foregroundStyle(Palette.ash)
-                  .padding(.horizontal, 24).padding(.top, 4)
-                ForEach(days[day] ?? []) { entry in
-                  Button {
-                    editing = entry
-                  } label: {
-                    expenseRow(entry, currency: trip.currency)
-                  }.buttonStyle(.plain).padding(.horizontal, 24)
+                ForEach(
+                  Array(days.keys.sorted().reversed()),
+                  id: \.self
+                ) { day in
+                  Text(shortDate(day) ?? day).typeStyle(.labelMedium).foregroundStyle(Palette.ash)
+                    .padding(.horizontal, 24).padding(.top, 4)
+                  ForEach(days[day] ?? []) { entry in
+                    Button {
+                      editing = entry
+                    } label: {
+                      expenseRow(entry, currency: trip.currency)
+                    }.buttonStyle(.plain).padding(.horizontal, 24)
+                  }
                 }
               }
               Spacer(minLength: 8)
             }.frame(maxWidth: 700).frame(maxWidth: .infinity)
           }.refreshable { await store.refresh() }
+            .task(id: current) {
+              guard current == .plan, !openedPlan else { return }
+              openedPlan = true
+              guard let day = PlanSection.openingDay(for: trip, items: planItems) else { return }
+              // Let the plan lay out before scrolling to a row inside it.
+              try? await Task.sleep(for: .milliseconds(60))
+              proxy.scrollTo(PlanSection.anchor(day), anchor: .top)
+            }
         }
           // An inset rather than an overlay: the ledger scrolls up clear of the
           // button, so the last right-aligned amount is never hidden under it.
           .safeAreaInset(edge: .bottom, alignment: .trailing) {
-            PrimaryButton(title: "Add expense", icon: "plus") {
-              editing = Expense(
-                tripId: tripId, userId: store.userId ?? "", category: .food)
+            // It adds to whichever view is showing.
+            PrimaryButton(title: current == .plan ? "Add to plan" : "Add expense", icon: "plus") {
+              if current == .plan {
+                planEditing = PlanEditing(item: nil, date: defaultPlanDate(trip))
+              } else {
+                editing = Expense(
+                  tripId: tripId, userId: store.userId ?? "", category: .food)
+              }
             }
             .frame(minWidth: 170, maxWidth: 300)
             .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
@@ -153,19 +184,20 @@ struct TripDetailScreen: View {
             ExpenseForm(
               trip: trip, expense: expense, isNew: !entries.contains { $0.id == expense.id })
           }
+          .sheet(item: $planEditing) { PlanItemForm(trip: trip, editing: $0) }
           .sheet(isPresented: $editTrip) { TripForm(trip: trip, isNew: false) { _ in } }
           .sheet(isPresented: $sharing) { SharingScreen(trip: trip) }
           .confirmationDialog(
             "Delete \(trip.name)?", isPresented: $deleting, titleVisibility: .visible
           ) {
-            Button("Delete trip and all expenses", role: .destructive) {
+            Button("Delete trip, plan and expenses", role: .destructive) {
               perform {
                 try await store.deleteTrip(trip)
                 dismiss()
               }
             }
           } message: {
-            Text("This removes the trip for every traveller and cannot be undone.")
+            Text("This removes the trip, its plan and its expenses for every traveller, and cannot be undone.")
           }
       } else {
         ContentUnavailableView(
@@ -175,6 +207,15 @@ struct TripDetailScreen: View {
     }.canvasScreen().navigationTitle("").navigationBarTitleDisplayMode(.inline)
       .toolbarBackground(Palette.canvas, for: .navigationBar)
       .toolbarBackground(.visible, for: .navigationBar)
+  }
+
+  /// Where a new plan item starts: today during the trip, else its first day, else undated.
+  private func defaultPlanDate(_ trip: Trip) -> String {
+    switch tripPhase(trip) {
+    case .active: Day.today
+    case .upcoming: trip.startDate ?? ""
+    case .past, .undated: ""
+    }
   }
 
   private func tripHeader(_ trip: Trip) -> some View {

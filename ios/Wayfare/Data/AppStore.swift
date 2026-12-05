@@ -25,6 +25,14 @@ import WayfareCore
   public private(set) var expensesByTrip: [String: [Expense]] = [:]
   public private(set) var members: [Member] = []
   public private(set) var profiles: [Profile] = []
+  /// Each trip's day-by-day plan. Saved online only, like every edit but a new expense.
+  public private(set) var planItems: [PlanItem] = [] {
+    didSet { planItemsByTrip = Dictionary(grouping: planItems, by: \.tripId) }
+  }
+  public private(set) var planItemsByTrip: [String: [PlanItem]] = [:]
+  /// Why the plan could not be loaded on the last refresh. The budget still loads
+  /// without it, and the cached plan stays on screen.
+  public private(set) var planError: String?
   public private(set) var loading = false
   public var notice: String?
   public private(set) var recovery = false
@@ -177,6 +185,8 @@ import WayfareCore
     expenses = []
     members = []
     profiles = []
+    planItems = []
+    planError = nil
     outbox = [:]
     pendingInvite = ""
     recovery = false
@@ -218,7 +228,29 @@ import WayfareCore
       trips.removeAll { $0.id == trip.id }
       expenses.removeAll { $0.tripId == trip.id }
       members.removeAll { $0.tripId == trip.id }
+      planItems.removeAll { $0.tripId == trip.id }
     }
+  }
+
+  /// Adds a plan item to a trip, or saves changes to one already on it.
+  @discardableResult
+  public func savePlanItem(_ input: PlanItemInput, tripId: String, editing id: String? = nil)
+    async throws -> PlanItem
+  {
+    guard let account = userId else { throw StoreError.notSignedIn }
+    let isNew = id == nil
+    let rows: [PlanItem] = try await rest(
+      isNew ? "plan_items" : "plan_items?id=eq.\(id!)", method: isNew ? "POST" : "PATCH",
+      body: PlanItemPayload(input, tripId: isNew ? tripId : nil, createdBy: isNew ? account : nil),
+      prefer: "return=representation")
+    guard let saved = rows.first else { throw StoreError.emptyResponse }
+    try commit { replace(saved, in: &planItems) }
+    return saved
+  }
+
+  public func deletePlanItem(_ item: PlanItem) async throws {
+    try await restVoid("plan_items?id=eq.\(item.id)", method: "DELETE")
+    try commit { planItems.removeAll { $0.id == item.id } }
   }
 
   public func saveExpense(_ expense: Expense, isNew: Bool) async throws {
@@ -343,11 +375,23 @@ import WayfareCore
       async let e: [Expense] = restList("expenses?order=spent_on.desc,created_at.desc,id")
       async let m: [Member] = restList("trip_members?order=joined_at.asc,trip_id,user_id")
       async let p: [Profile] = restList("profiles?order=id")
+      async let pl = fetchPlanItems()
       let (remoteTrips, remoteExpenses, remoteMembers, remoteProfiles) = try await (t, e, m, p)
+      let remotePlan = await pl
       guard marker == epoch, account == userId, revision == expectedRevision else { return }
       trips = remoteTrips
       members = remoteMembers
       profiles = remoteProfiles
+      switch remotePlan {
+      case .success(let rows):
+        planItems = rows
+        planError = nil
+      case .failure(let error):
+        // Keep the cached plan, minus trips that are gone.
+        let tripIDs = Set(remoteTrips.map(\.id))
+        planItems.removeAll { !tripIDs.contains($0.tripId) }
+        planError = message(error)
+      }
       let localUnsynced = expenses.filter { $0.syncState != .synced }
       expenses = remoteExpenses
       let remoteIDs = Set(remoteExpenses.map(\.id))
@@ -365,6 +409,17 @@ import WayfareCore
         refreshNotice = message(error)
         notice = refreshNotice
       }
+    }
+  }
+
+  /// The plan loads beside the budget, not as part of it: a plan that cannot be
+  /// read must not keep the trips and expenses from refreshing.
+  private func fetchPlanItems() async -> Result<[PlanItem], Error> {
+    do {
+      return .success(try await restList(
+        "plan_items?order=start_date.asc.nullslast,start_time.asc.nullslast,created_at,id"))
+    } catch {
+      return .failure(error)
     }
   }
 
@@ -663,6 +718,8 @@ extension AppStore {
       expenses = []
       members = []
       profiles = []
+      planItems = []
+      planError = nil
       outbox = [:]
       loadSnapshot(value.user.id)
     }
@@ -750,13 +807,14 @@ extension AppStore {
 
   private var snapshot: Snapshot {
     Snapshot(trips: trips, expenses: expenses, members: members, profiles: profiles,
-      outbox: outbox.values.sorted { $0.id < $1.id })
+      outbox: outbox.values.sorted { $0.id < $1.id }, planItems: planItems)
   }
   private func restore(_ value: Snapshot) {
     trips = value.trips
     expenses = value.expenses
     members = value.members
     profiles = value.profiles
+    planItems = value.planItems ?? []
     outbox = Dictionary(uniqueKeysWithValues: value.outbox.map { ($0.id, $0) })
   }
   /// No suspension between mutation, durable save and rollback.
@@ -866,6 +924,8 @@ private struct Snapshot: Codable, Equatable, Sendable {
   let members: [Member]
   let profiles: [Profile]
   let outbox: [Expense]
+  /// Optional so a cache written before the plan existed still loads.
+  let planItems: [PlanItem]?
 }
 private struct CoverPatch: Decodable {
   let id: String
@@ -1008,6 +1068,38 @@ private struct ExpensePayload: Encodable {
     try c.encode(category, forKey: .category)
     try c.encode(spentOn, forKey: .spentOn)
     try c.encode(note, forKey: .note)
+  }
+}
+
+/// The columns the plan form edits. Nulls are sent, so clearing a field clears it;
+/// `estimated_cost` and `expense_id` are never sent, so an edit leaves them alone.
+private struct PlanItemPayload: Encodable {
+  let input: PlanItemInput
+  let tripId: String?
+  let createdBy: String?
+  init(_ input: PlanItemInput, tripId: String?, createdBy: String?) {
+    self.input = input
+    self.tripId = tripId
+    self.createdBy = createdBy
+  }
+  enum CodingKeys: String, CodingKey {
+    case tripId, createdBy, kind, title, startDate, startTime, endDate, endTime, location,
+      confirmation, details, note
+  }
+  func encode(to encoder: Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    if let tripId { try c.encode(tripId, forKey: .tripId) }
+    if let createdBy { try c.encode(createdBy, forKey: .createdBy) }
+    try c.encode(input.kind.rawValue, forKey: .kind)
+    try c.encode(input.title, forKey: .title)
+    try c.encode(input.startDate, forKey: .startDate)
+    try c.encode(input.startTime, forKey: .startTime)
+    try c.encode(input.endDate, forKey: .endDate)
+    try c.encode(input.endTime, forKey: .endTime)
+    try c.encode(input.location, forKey: .location)
+    try c.encode(input.confirmation, forKey: .confirmation)
+    try c.encode(input.details, forKey: .details)
+    try c.encode(input.note, forKey: .note)
   }
 }
 

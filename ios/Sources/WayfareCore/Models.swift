@@ -152,7 +152,7 @@ public struct Profile: Codable, Equatable, Identifiable, Sendable {
 }
 
 extension KeyedDecodingContainer {
-  fileprivate func decodeDecimal(forKey key: Key) throws -> Decimal {
+  func decodeDecimal(forKey key: Key) throws -> Decimal {
     if let value = try? decode(Decimal.self, forKey: key) { return value }
     let string = try decode(String.self, forKey: key)
     guard let value = Decimal(string: string, locale: Locale(identifier: "en_US_POSIX")) else {
@@ -162,7 +162,7 @@ extension KeyedDecodingContainer {
     return value
   }
 
-  fileprivate func decodeDecimalIfPresent(forKey key: Key) throws -> Decimal? {
+  func decodeDecimalIfPresent(forKey key: Key) throws -> Decimal? {
     guard contains(key), try !decodeNil(forKey: key) else { return nil }
     return try decodeDecimal(forKey: key)
   }

@@ -359,7 +359,7 @@ func parseAmount(_ text: String) -> Decimal? {
   return Decimal(string: value, locale: Locale(identifier: "en_US_POSIX"))
 }
 
-private struct FormDismissal: ViewModifier {
+struct FormDismissal: ViewModifier {
   @Environment(\.dismiss) private var dismiss
   @State private var discard = false
   let dirty: Bool
