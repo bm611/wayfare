@@ -141,7 +141,7 @@ export type Database = {
         Relationships: [];
       };
     };
-    Views: { trip_summaries: { Row: Trip & { spent: number; entries: number }; Relationships: [] } };
+    Views: { trip_summaries: { Row: Trip & { spent: number; entries: number; planned_unpaid: number }; Relationships: [] } };
     Functions: {
       claim_trip_cover: {
         Args: { p_trip: string };

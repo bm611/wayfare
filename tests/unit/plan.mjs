@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  addDays, daysBetween, draftToRow, entryWhen, itemToDraft, layoutPlan, nextEntryId, validatePlanDraft,
+  addDays, daysBetween, draftToRow, entryWhen, expenseDateFor, itemToDraft, layoutPlan, nextEntryId, planCosts, validatePlanDraft,
 } from '../../src/lib/plan.ts';
 
 let seq = 0;
@@ -110,7 +110,7 @@ test('next up is the first timed entry still to come today', () => {
 
 const draft = (fields) => ({
   kind: 'activities', title: 'Tour', startDate: '', startTime: '', endDate: '', endTime: '',
-  location: '', confirmation: '', note: '', details: {}, ...fields,
+  location: '', confirmation: '', note: '', estimatedCost: '', details: {}, ...fields,
 });
 
 test('validation mirrors the database rules', () => {
@@ -131,7 +131,7 @@ test('saving trims, nulls blanks, keeps only the details its kind has, and folds
   }));
   assert.deepEqual(row, {
     kind: 'flights', title: 'LIS → OPO', start_date: '2026-09-06', start_time: '07:40', end_date: null, end_time: '08:35',
-    location: null, confirmation: 'ABC123', details: { flight_number: 'TP 1944' }, note: null,
+    location: null, confirmation: 'ABC123', details: { flight_number: 'TP 1944' }, note: null, estimated_cost: null,
   });
 });
 
@@ -146,4 +146,34 @@ test('date arithmetic ignores the device time zone', () => {
   assert.equal(addDays('2026-03-28', 2), '2026-03-30');
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(daysBetween('2026-10-24', '2026-10-27'), 3);
+});
+
+test('an estimated cost is optional, never negative, and saved to the cent', () => {
+  assert.deepEqual(validatePlanDraft(draft({ estimatedCost: '' })), {});
+  assert.deepEqual(validatePlanDraft(draft({ estimatedCost: '0' })), {});
+  assert.ok(validatePlanDraft(draft({ estimatedCost: '-5' })).estimatedCost);
+  assert.ok(validatePlanDraft(draft({ estimatedCost: 'lots' })).estimatedCost);
+  assert.equal(draftToRow(draft({ estimatedCost: ' 420.456 ' })).estimated_cost, 420.46);
+  assert.equal(itemToDraft(item({ estimated_cost: 80.5 })).estimatedCost, '80.5');
+  assert.equal(itemToDraft(item({ estimated_cost: null })).estimatedCost, '');
+});
+
+test('plan costs count a paid item at what was paid, and an unpaid one at its estimate', () => {
+  const costs = planCosts([
+    item({ estimated_cost: 400, expense_id: 'hotel' }), // paid 420: the real figure wins
+    item({ estimated_cost: 80.5 }),
+    item({ estimated_cost: 19.25 }),
+    item({ estimated_cost: null }),                     // no estimate: nothing to add
+    item({ estimated_cost: null, expense_id: 'tour' }), // paid with no estimate
+    item({ estimated_cost: 60, expense_id: 'gone' }),   // its expense is not loaded: still to pay
+  ], new Map([['hotel', 420], ['tour', 35]]));
+  assert.deepEqual(costs, { paid: 455, unpaid: 159.75, costed: 5 });
+  assert.deepEqual(planCosts([], new Map()), { paid: 0, unpaid: 0, costed: 0 });
+});
+
+test('a plan item is logged as spent on its day, or today if that is still to come', () => {
+  assert.equal(expenseDateFor({ start_date: '2026-09-03' }, '2026-09-05'), '2026-09-03');
+  assert.equal(expenseDateFor({ start_date: '2026-09-05' }, '2026-09-05'), '2026-09-05');
+  assert.equal(expenseDateFor({ start_date: '2026-10-01' }, '2026-09-05'), '2026-09-05');
+  assert.equal(expenseDateFor({ start_date: null }, '2026-09-05'), '2026-09-05');
 });

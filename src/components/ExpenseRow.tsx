@@ -13,6 +13,7 @@ export function ExpenseRow({
   expense,
   currency,
   canDelete = false,
+  inPlan = false,
   onSelect,
   onDelete,
 }: {
@@ -20,6 +21,8 @@ export function ExpenseRow({
   currency: string;
   /** Only the person who logged an entry may swipe it away. */
   canDelete?: boolean;
+  /** It paid for an item on the trip's plan. */
+  inPlan?: boolean;
   onSelect: (expense: Expense) => void;
   onDelete?: (id: string) => Promise<unknown>;
 }) {
@@ -33,6 +36,7 @@ export function ExpenseRow({
   // What it cost in the currency it was paid in, and any note. The category
   // already shows as the glyph, so it is not repeated in words.
   const detail = [
+    inPlan ? "In plan" : null,
     expense.original_currency && expense.original_amount
       ? `${symbolFor(expense.original_currency)}${money(expense.original_amount)}`
       : null,

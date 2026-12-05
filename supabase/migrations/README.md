@@ -23,3 +23,11 @@ paid for it through a composite key on `(expense_id, trip_id)`, so the expense
 must be on the same trip; that is why the migration also adds a unique
 constraint on `expenses (id, trip_id)`. Deleting the expense unlinks the item and
 leaves it on the plan. The rules are covered by `tests/sql/plan-items.mjs`.
+
+`20261205_trip_summaries_planned` adds `planned_unpaid` to `trip_summaries`:
+the estimated costs of plan items not yet linked to an expense. Paid items are
+already counted in `spent`, through their expense, so `spent + planned_unpaid`
+is what the trip is on course to cost. It is a compatible replace (same
+columns, same order, the new one last) and stays `security_invoker`, so the
+sums respect each caller's RLS. `tests/sql/trip-summaries.mjs` applies both
+versions of the view and checks each.

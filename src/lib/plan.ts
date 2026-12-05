@@ -195,6 +195,52 @@ export function nextEntryId(day: PlanDay, now: string): string | null {
   return null;
 }
 
+/* ------------------------------------------------------------------ costs */
+
+export type PlanCosts = {
+  /** What the items already logged as expenses cost, at their expenses' amounts. */
+  paid: number;
+  /** The estimates of the items not paid yet: what is still to come. */
+  unpaid: number;
+  /** Items with any cost to show: paid, or estimated. */
+  costed: number;
+};
+
+/**
+ * What the plan costs. A paid item counts at what was actually paid, not its
+ * estimate. An item whose expense is not in the list (deleted elsewhere, not
+ * loaded yet) counts as unpaid, so nothing is ever counted twice or lost.
+ */
+export function planCosts(items: PlanItem[], expenseAmounts: ReadonlyMap<string, number>): PlanCosts {
+  let paid = 0;
+  let unpaid = 0;
+  let costed = 0;
+  for (const item of items) {
+    const amount = item.expense_id ? expenseAmounts.get(item.expense_id) : undefined;
+    if (amount !== undefined) {
+      paid += amount;
+      costed++;
+    } else if (item.estimated_cost !== null) {
+      unpaid += item.estimated_cost;
+      costed++;
+    }
+  }
+  return { paid: round(paid), unpaid: round(unpaid), costed };
+}
+
+/**
+ * The date to log a plan item's expense on: the day it happens, unless that is
+ * still to come, in which case today, the day it is being paid for. A hotel
+ * booked a month ahead is money spent now.
+ */
+export function expenseDateFor(item: Pick<PlanItem, "start_date">, today: string) {
+  return item.start_date && item.start_date < today ? item.start_date : today;
+}
+
+function round(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
 /* ------------------------------------------------------------------ form */
 
 /** What the item form edits: every field as the string an input holds. */
@@ -208,6 +254,8 @@ export type PlanDraft = {
   location: string;
   confirmation: string;
   note: string;
+  /** In the trip's currency. Blank for "no idea yet". */
+  estimatedCost: string;
   details: Record<string, string>;
 };
 
@@ -221,7 +269,7 @@ export const DETAIL_FIELDS: Record<PlanKind, (keyof PlanDetails)[]> = {
   other: ["url"],
 };
 
-export type PlanErrors = Partial<Record<"title" | "startTime" | "endDate" | "endTime", string>>;
+export type PlanErrors = Partial<Record<"title" | "startTime" | "endDate" | "endTime" | "estimatedCost", string>>;
 
 /** The same rules the database enforces, worded for a person. */
 export function validatePlanDraft(draft: PlanDraft): PlanErrors {
@@ -229,6 +277,9 @@ export function validatePlanDraft(draft: PlanDraft): PlanErrors {
   const title = draft.title.trim();
   if (!title) errors.title = draft.kind === "stays" ? "Where are you staying?" : "Give it a name.";
   else if (title.length > 120) errors.title = "Keep it under 120 characters.";
+  const cost = draft.estimatedCost.trim();
+  if (cost && (!Number.isFinite(Number(cost)) || Number(cost) < 0)) errors.estimatedCost = "Enter an amount, or leave it blank.";
+  else if (cost && Number(cost) >= 10_000_000_000) errors.estimatedCost = "That's more than a trip can cost.";
   if (!draft.startDate) {
     if (draft.startTime) errors.startTime = "Pick a date for this time.";
     if (draft.endDate) errors.endDate = "Pick a start date first.";
@@ -258,8 +309,10 @@ export function draftToRow(draft: PlanDraft) {
   const startDate = draft.startDate || null;
   // An end on the start day is stored as no end date: the item ends the day it starts.
   const endDate = startDate && draft.endDate && draft.endDate !== startDate ? draft.endDate : null;
+  const cost = draft.estimatedCost.trim();
   return {
     kind: draft.kind,
+    estimated_cost: cost ? round(Number(cost)) : null,
     title: draft.title.trim(),
     start_date: startDate,
     start_time: startDate && draft.startTime ? draft.startTime : null,
@@ -287,6 +340,7 @@ export function itemToDraft(item: PlanItem): PlanDraft {
     location: item.location ?? "",
     confirmation: item.confirmation ?? "",
     note: item.note ?? "",
+    estimatedCost: item.estimated_cost === null ? "" : String(item.estimated_cost),
     details,
   };
 }

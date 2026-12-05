@@ -21,12 +21,15 @@ export function TripCard({ trip }: { trip: TripWithSpend }) {
   // An undated trip's section and stamp already say so; don't say it a third time.
   const meta = trip.start_date || trip.end_date ? dateRange(trip.start_date, trip.end_date) : "";
   const spend = spendText(trip);
+  // What is booked in the plan but not paid yet: only worth saying while the
+  // trip is still to come or under way.
+  const planned = counting && trip.planned_unpaid > 0 ? `${short(trip, trip.planned_unpaid)} more planned` : null;
 
   return (
     <motion.li variants={rise}>
       <Link
         to={`/trip/${trip.id}`}
-        aria-label={`${trip.name}, ${phaseLabel(phase)}, ${meta ? `${meta}, ` : ""}${spend}`}
+        aria-label={`${trip.name}, ${phaseLabel(phase)}, ${meta ? `${meta}, ` : ""}${spend}${planned ? `, ${planned}` : ""}`}
         className="press flex items-center gap-5 rounded-listing border border-hairline bg-canvas py-5 pr-5 pl-4 shadow-lift"
       >
         <Stamp trip={trip} />
@@ -53,6 +56,7 @@ export function TripCard({ trip }: { trip: TripWithSpend }) {
             ) : (
               <p className={`tabular truncate type-label ${trip.spent > 0 ? "text-ink" : "text-ash"}`}>{spend}</p>
             )}
+            {planned && <p className="tabular mt-1.5 truncate type-body-sm text-ash">{planned}</p>}
           </div>
         </div>
       </Link>

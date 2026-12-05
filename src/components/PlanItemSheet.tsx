@@ -1,17 +1,18 @@
 import { useEffect, useId, useState } from "react";
-import { Trash } from "@phosphor-icons/react";
+import { CheckCircle, Receipt, Trash } from "@phosphor-icons/react";
 import { Sheet } from "./Sheet";
 import { Field, Select, TextArea } from "./Field";
 import { Button } from "./Button";
 import { ErrorNote } from "./States";
 import { CATEGORIES } from "../lib/categories";
 import { errorMessage } from "../lib/errors";
+import { money, symbolFor } from "../lib/format";
 import { DETAIL_FIELDS, draftToRow, itemToDraft, validatePlanDraft } from "../lib/plan";
 import type { PlanDraft, PlanErrors } from "../lib/plan";
 import { PLAN_KINDS } from "../lib/types";
 import type { PlanDetails, PlanItem, PlanItemInput, PlanKind } from "../lib/types";
 
-type Row = Omit<PlanItemInput, "trip_id" | "estimated_cost" | "expense_id">;
+type Row = Omit<PlanItemInput, "trip_id" | "expense_id">;
 
 /** How each kind words its form. */
 const FORM: Record<PlanKind, {
@@ -52,7 +53,7 @@ const MODES = [["train", "Train"], ["bus", "Bus"], ["car", "Car"], ["ferry", "Fe
 function blankDraft(kind: PlanKind, date: string): PlanDraft {
   return {
     kind, title: "", startDate: date, startTime: "", endDate: "", endTime: "",
-    location: "", confirmation: "", note: "", details: {},
+    location: "", confirmation: "", note: "", estimatedCost: "", details: {},
   };
 }
 
@@ -61,18 +62,27 @@ export function PlanItemSheet({
   onClose,
   editing,
   defaultDate,
+  currency,
+  paidAmount,
   onCreate,
   onUpdate,
   onDelete,
+  onLogExpense,
 }: {
   open: boolean;
   onClose: () => void;
   editing: PlanItem | null;
   /** The day a new item starts on, if it was added from a day's header. */
   defaultDate: string;
-  onCreate: (row: Row) => Promise<unknown>;
-  onUpdate: (id: string, patch: Partial<Row>) => Promise<unknown>;
+  /** The trip's currency: estimates are in it, like every amount. */
+  currency: string;
+  /** What the linked expense came to, when the item is paid and it is loaded. */
+  paidAmount?: number;
+  onCreate: (row: Row) => Promise<PlanItem>;
+  onUpdate: (id: string, patch: Partial<Row>) => Promise<PlanItem>;
   onDelete: (id: string) => Promise<unknown>;
+  /** Saves first, then hands the saved item over to be logged in the budget. */
+  onLogExpense: (item: PlanItem) => void;
 }) {
   const formId = useId();
   const [draft, setDraft] = useState<PlanDraft>(() => blankDraft("activities", ""));
@@ -110,8 +120,11 @@ export function PlanItemSheet({
   const mainDetails = detailFields.filter((key) => MAIN_DETAILS.includes(key));
   const moreDetails = detailFields.filter((key) => !MAIN_DETAILS.includes(key));
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  const paid = !!editing?.expense_id;
+  const dirty = initial !== "" && JSON.stringify(draft) !== initial;
+
+  /** Saves the draft, then either closes or goes on to log it as an expense. */
+  async function save(then: "close" | "log") {
     if (saving) return;
     // A kind without an end never keeps one left over from another kind.
     const checked = form.end ? draft : { ...draft, endDate: "", endTime: "" };
@@ -122,14 +135,22 @@ export function PlanItemSheet({
     setFailure(null);
     try {
       const row = draftToRow(checked);
-      if (editing) await onUpdate(editing.id, row);
-      else await onCreate(row);
-      onClose();
+      // Nothing changed on an existing item: no need to write it again first.
+      const saved = editing
+        ? (dirty ? await onUpdate(editing.id, row) : editing)
+        : await onCreate(row);
+      setSaving(false);
+      if (then === "log") onLogExpense(saved);
+      else onClose();
     } catch (err) {
       setFailure(errorMessage(err, "Could not save that to the plan."));
-    } finally {
       setSaving(false);
     }
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    void save("close");
   }
 
   async function remove() {
@@ -171,7 +192,7 @@ export function PlanItemSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      dirty={initial !== "" && JSON.stringify(draft) !== initial}
+      dirty={dirty}
       busy={saving}
       eyebrow={editing ? "Edit plan" : "Add to plan"}
       title={editing ? "Change the details" : "What's the plan?"}
@@ -267,6 +288,39 @@ export function PlanItemSheet({
             onChange={(e) => set("location", e.target.value)}
             maxLength={200}
           />
+        )}
+
+        {paid ? (
+          <div className="flex items-center gap-3 rounded-control bg-cloud p-3.5">
+            <CheckCircle size={20} weight="fill" className="shrink-0 text-accent-ink" aria-hidden />
+            <p className="flex-1 type-body text-ink">
+              Paid{paidAmount !== undefined && <> · <span className="tabular">{symbolFor(currency)}{money(paidAmount)}</span></>}
+              <span className="block type-body-sm text-ash">
+                Logged in the budget. Delete that expense to mark this unpaid again.
+              </span>
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <Field
+              label="Estimated cost"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              step="0.01"
+              prefix={symbolFor(currency).trim()}
+              placeholder="0.00"
+              value={draft.estimatedCost}
+              onChange={(e) => set("estimatedCost", e.target.value)}
+              error={errors.estimatedCost}
+              hint="Counts toward the budget as still to pay, until you log what it really cost."
+              className="tabular"
+            />
+            <Button type="button" variant="quiet" size="sm" onClick={() => void save("log")} disabled={saving} className="self-start">
+              <Receipt size={16} weight="bold" />
+              {editing ? "Paid? Log as expense" : "Paid already? Add and log as expense"}
+            </Button>
+          </div>
         )}
 
         <button

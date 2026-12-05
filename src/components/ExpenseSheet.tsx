@@ -13,12 +13,16 @@ import type { CategoryKey, Expense, ExpenseInput } from "../lib/types";
 
 type Draft = Omit<ExpenseInput, "trip_id">;
 
+/** A new entry started from somewhere else, such as a plan item being paid. */
+export type ExpensePrefill = { title: string; amount: number | null; category: CategoryKey; spentOn: string };
+
 export function ExpenseSheet({
   open,
   onClose,
   currency,
   tripId,
   editing,
+  prefill = null,
   onCreate,
   onUpdate,
   onDelete,
@@ -29,6 +33,8 @@ export function ExpenseSheet({
   currency: string;
   tripId: string;
   editing: Expense | null;
+  /** Only for a new entry; ignored when editing. */
+  prefill?: ExpensePrefill | null;
   onCreate: (input: Draft) => Promise<unknown>;
   onUpdate: (id: string, patch: Partial<Draft>) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
@@ -61,6 +67,11 @@ export function ExpenseSheet({
       paidIn: editing ? editing.original_currency ?? currency : remembered,
       category: editing?.category ?? "food", spentOn: editing?.spent_on ?? todayISO(), note: editing?.note ?? "",
     };
+    // A plan item's estimate is in the trip's currency, so it is paid in that.
+    if (!editing && prefill) Object.assign(initial, {
+      title: prefill.title, amount: prefill.amount === null ? "" : String(prefill.amount),
+      paidIn: prefill.amount === null ? remembered : currency, category: prefill.category, spentOn: prefill.spentOn,
+    });
     setDraft(initial);
     setInitialDraft(JSON.stringify(initial));
     setMoreDetails(!!editing?.note);
@@ -68,7 +79,7 @@ export function ExpenseSheet({
     setErrors({});
     setFailure(null);
     setConfirmDelete(false);
-  }, [open, editing, currency, tripId]);
+  }, [open, editing, prefill, currency, tripId]);
 
   const foreign = paidIn !== currency;
   const parsed = Number(amount);
