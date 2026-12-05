@@ -34,6 +34,7 @@ xcodegen generate --spec ios/project.yml
 
 - Email/password sign-in, signup, confirmation resend, recovery, Google OAuth, Keychain session restoration, and sign-out.
 - Active/upcoming/undated/past trips, creation/editing/deletion, optional dates and budgets, passport-stamp display, pull-to-refresh.
+- A **Plan / Budget** switch on the trip page, opening on Plan before and during a trip and on Budget afterwards. The plan shows every day of the trip, plus *Before the trip*, *After the trip* and *Not scheduled yet*; stays appear on check-in, each night and check-out, and overnight flights on both days. During the trip it opens on today and marks the next item. The add/edit sheet's fields follow the kind (flight number and route, check-in and check-out, transport mode) and check the database's rules. The layout and form rules in `Sources/WayfareCore/Plan.swift` are a port of the web's `src/lib/plan.ts` and share its test fixtures. Plan edits need connectivity; the plan is cached for offline reading.
 - Expense creation/editing/deletion, seven categories, notes, date groups, title/note search, category and traveller filters.
 - Decimal ledger arithmetic, daily averages and remaining allowance, 30 payment currencies, 12-hour FX cache, explicitly labelled offline estimates, and preserved historical FX rates.
 - Invite-code redemption, native share sheet, travellers, owner removal and member leave. Other travellers' expenses are read-only in the UI.

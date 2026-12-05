@@ -11,6 +11,8 @@
 		23EA501A4CD926D23DF0ED0B /* WayfareApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00AFCAC4EF220FAEE6736E8F /* WayfareApp.swift */; };
 		246ED4DE8E73568B0F4A0A68 /* AuthScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEE07AB6FBC9BE1A2439E4BA /* AuthScreen.swift */; };
 		3C9714E8001F61CBAFE3E206 /* TripsScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5F34A472220DB80D20343FB /* TripsScreen.swift */; };
+		7A1C0E52B8D94F3A6E21C001 /* PlanForm.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0E52B8D94F3A6E21C002 /* PlanForm.swift */; };
+		7A1C0E52B8D94F3A6E21C003 /* PlanScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0E52B8D94F3A6E21C004 /* PlanScreen.swift */; };
 		4D75824EB3438E54262BA8CE /* TripDetailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF59A3F45550AB89E6722F63 /* TripDetailScreen.swift */; };
 		6DAA412E02BA2D30EC717691 /* Manrope-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 4FECC72F67B63A0F5F16D0E1 /* Manrope-Medium.ttf */; };
 		7C4004521DDEADACA023FA1E /* Manrope-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F83D46AE3E7B45369501E09F /* Manrope-SemiBold.ttf */; };
@@ -35,6 +37,8 @@
 		79654FD9B1E5A3672F61C48A /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
 		97672F2F5037BBDB984D308D /* AppStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppStore.swift; sourceTree = "<group>"; };
 		ABCBA720F7C02406340AA1C1 /* Manrope-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Manrope-Regular.ttf"; sourceTree = "<group>"; };
+		7A1C0E52B8D94F3A6E21C002 /* PlanForm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanForm.swift; sourceTree = "<group>"; };
+		7A1C0E52B8D94F3A6E21C004 /* PlanScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanScreen.swift; sourceTree = "<group>"; };
 		AF59A3F45550AB89E6722F63 /* TripDetailScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripDetailScreen.swift; sourceTree = "<group>"; };
 		C9775DFE87CB8CD20230334F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		D0DCE0ABAF6A8F173C8E69BB /* Stamp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Stamp.swift; sourceTree = "<group>"; };
@@ -98,6 +102,8 @@
 				C9775DFE87CB8CD20230334F /* PrivacyInfo.xcprivacy */,
 				D0DCE0ABAF6A8F173C8E69BB /* Stamp.swift */,
 				EC90C2E9D1B06721650192A1 /* Theme.swift */,
+				7A1C0E52B8D94F3A6E21C002 /* PlanForm.swift */,
+				7A1C0E52B8D94F3A6E21C004 /* PlanScreen.swift */,
 				AF59A3F45550AB89E6722F63 /* TripDetailScreen.swift */,
 				E5F34A472220DB80D20343FB /* TripsScreen.swift */,
 				00AFCAC4EF220FAEE6736E8F /* WayfareApp.swift */,
@@ -209,6 +215,8 @@
 				9CF4C89A01B27E859819CB53 /* Forms.swift in Sources */,
 				83FE65F94D8EAA8F6FF85CB8 /* Stamp.swift in Sources */,
 				E815EBDFE0C702899BC8000C /* Theme.swift in Sources */,
+				7A1C0E52B8D94F3A6E21C001 /* PlanForm.swift in Sources */,
+				7A1C0E52B8D94F3A6E21C003 /* PlanScreen.swift in Sources */,
 				4D75824EB3438E54262BA8CE /* TripDetailScreen.swift in Sources */,
 				3C9714E8001F61CBAFE3E206 /* TripsScreen.swift in Sources */,
 				23EA501A4CD926D23DF0ED0B /* WayfareApp.swift in Sources */,

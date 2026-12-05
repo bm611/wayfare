@@ -473,4 +473,55 @@ struct DataTests {
     }
     try await store.resetPassword(email: "traveller@example.test")
   }
+
+  @Test func planItemsSaveWithTheirDetailsAndSurviveARestart() async throws {
+    let directory = temporary()
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = makeStore(directory: directory)
+    try store.adopt(account())
+    var draft = PlanDraft(kind: .flights, startDate: "2026-09-06")
+    draft.title = "LIS → OPO"
+    draft.startTime = "07:40"
+    draft.details = [.flightNumber: "TP 1944"]
+    StubProtocol.handler = { request in
+      #expect(request.url?.path == "/rest/v1/plan_items")
+      #expect(request.httpMethod == "POST")
+      let data: Data
+      if let body = request.httpBody {
+        data = body
+      } else {
+        let stream = try #require(request.httpBodyStream)
+        stream.open()
+        defer { stream.close() }
+        var bytes = [UInt8](repeating: 0, count: 4096)
+        let count = stream.read(&bytes, maxLength: bytes.count)
+        data = Data(bytes.prefix(max(0, count)))
+      }
+      let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+      #expect(body["trip_id"] as? String == "trip")
+      #expect(body["created_by"] as? String == "alice")
+      #expect(body["kind"] as? String == "flights")
+      #expect(body["end_date"] is NSNull)
+      #expect((body["details"] as? [String: Any])?["flight_number"] as? String == "TP 1944")
+      #expect(body["estimated_cost"] == nil)
+      #expect(body["expense_id"] == nil)
+      let row = PlanItem(
+        id: "p1", tripId: "trip", createdBy: "alice", kind: .flights, title: "LIS → OPO",
+        startDate: "2026-09-06", startTime: "07:40:00", details: planInput(draft).details,
+        createdAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z")
+      return (201, try AppStore.encoder.encode([row]))
+    }
+    let saved = try await store.savePlanItem(planInput(draft), tripId: "trip")
+    #expect(saved.details.flightNumber == "TP 1944")
+    #expect(store.planItemsByTrip["trip"]?.map(\.id) == ["p1"])
+    let restarted = makeStore(directory: directory)
+    try restarted.adopt(account())
+    #expect(restarted.planItems == store.planItems)
+    StubProtocol.handler = { request in
+      #expect(request.httpMethod == "DELETE")
+      return (204, Data())
+    }
+    try await store.deletePlanItem(saved)
+    #expect(store.planItems.isEmpty)
+  }
 }
