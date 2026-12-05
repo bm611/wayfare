@@ -1,49 +1,13 @@
 import SwiftUI
 import WayfareCore
 
-/// Which half of the trip page is showing.
+/// Which half of the trip page is showing. The switch itself is a segmented
+/// picker in the trip page's floating glass toolbar.
 enum TripView: Hashable {
   case plan, budget
 
   /// Before and during a trip the plan is what you need; afterwards, what it cost.
   static func initial(for trip: Trip) -> TripView { tripPhase(trip) == .past ? .budget : .plan }
-}
-
-/// Plan or Budget: two segments on a soft-cloud track, the chosen one lifted
-/// onto the canvas. The web's switch, drawn in the app's own furniture.
-struct TripViewSwitch: View {
-  @Binding var selection: TripView
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  var body: some View {
-    HStack(spacing: 4) {
-      segment(.plan, title: "Plan", symbol: "map")
-      segment(.budget, title: "Budget", symbol: "wallet.pass")
-    }
-    .padding(4)
-    .background(Palette.softCloud, in: Capsule())
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel("Trip view")
-  }
-
-  private func segment(_ view: TripView, title: String, symbol: String) -> some View {
-    let selected = selection == view
-    return Button {
-      withAnimation(reduceMotion ? nil : .easeOutStrong(0.2)) { selection = view }
-    } label: {
-      Label(title, systemImage: symbol).typeStyle(.labelLarge)
-        .foregroundStyle(selected ? Palette.ink : Palette.ash)
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .background {
-          if selected {
-            Capsule().fill(Palette.canvas).shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
-          }
-        }
-        .contentShape(Capsule())
-    }
-    .buttonStyle(.plain)
-    .accessibilityAddTraits(selected ? [.isSelected] : [])
-  }
 }
 
 /// The trip's day-by-day plan: every day of the trip, plus anything before or
@@ -64,12 +28,13 @@ struct PlanSection: View {
     let todayInTrip = layout.days.first { $0.date == today && $0.dayNumber != nil }
     let next = todayInTrip.flatMap { nextEntryId($0, now: Self.nowHHMM()) }
 
-    VStack(alignment: .leading, spacing: 28) {
+    VStack(alignment: .leading, spacing: 24) {
       if let error {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
           Notice(text: "Could not load the plan: \(error)", isError: true)
-          Button("Try again", action: onRetry).typeStyle(.labelMedium).tint(Palette.ink)
-            .frame(minHeight: 44)
+          Button("Try again", systemImage: "arrow.clockwise", action: onRetry)
+            .typeStyle(.labelMedium).foregroundStyle(Palette.ink)
+            .buttonStyle(.glass).buttonBorderShape(.capsule)
         }
       }
 
@@ -79,7 +44,7 @@ struct PlanSection: View {
         group("Before the trip") { days(layout.before, today: today, next: next) }
       }
       if !layout.days.isEmpty {
-        VStack(alignment: .leading, spacing: 24) { days(layout.days, today: today, next: next) }
+        VStack(alignment: .leading, spacing: 16) { days(layout.days, today: today, next: next) }
       }
       if !layout.after.isEmpty {
         group("After the trip") { days(layout.after, today: today, next: next) }
@@ -87,18 +52,24 @@ struct PlanSection: View {
 
       if !layout.unscheduled.isEmpty || !items.isEmpty {
         group("Not scheduled yet", addLabel: "Add an idea for later", onAdd: { onAdd(nil) }) {
-          if layout.unscheduled.isEmpty {
-            Text("Ideas without a date wait here.").typeStyle(.bodyMedium)
-              .foregroundStyle(Palette.mute)
-          } else {
-            VStack(spacing: 0) {
-              ForEach(layout.unscheduled) { item in
-                EntryRow(entry: PlanEntry(item: item, role: .single, index: 1, span: 1)) {
-                  onSelect(item)
+          Group {
+            if layout.unscheduled.isEmpty {
+              Text("Ideas without a date wait here.").typeStyle(.bodyMedium)
+                .foregroundStyle(Palette.mute)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+            } else {
+              VStack(spacing: 0) {
+                ForEach(Array(layout.unscheduled.enumerated()), id: \.element.id) { index, item in
+                  if index > 0 { HairlineDivider().padding(.leading, 68) }
+                  EntryRow(entry: PlanEntry(item: item, role: .single, index: 1, span: 1)) {
+                    onSelect(item)
+                  }
                 }
               }
+              .padding(.vertical, 4)
             }
           }
+          .surface(radius: Radius.group)
         }
       }
     }
@@ -123,20 +94,20 @@ struct PlanSection: View {
 
   private var emptyState: some View {
     VStack(spacing: 10) {
-      Image(systemName: "map").font(.system(size: 24))
-        .foregroundStyle(Palette.ash).frame(width: 56, height: 56)
-        .background(Palette.softCloud, in: Circle())
+      GlyphBadge(symbol: "map", fill: trip.tint.wash, ink: trip.tint.ink, size: 56)
       Text("Nothing planned yet").typeStyle(.titleMedium)
       Text("Add flights, stays and things to do, and they fall into place day by day.")
         .typeStyle(.bodyMedium).foregroundStyle(Palette.ash).multilineTextAlignment(.center)
-    }.frame(maxWidth: .infinity).padding(.vertical, 24)
+    }
+    .frame(maxWidth: .infinity).padding(.vertical, 28).padding(.horizontal, 24)
+    .surface(radius: Radius.group)
   }
 
   @ViewBuilder
   private func days(_ days: [PlanDay], today: String, next: String?) -> some View {
     ForEach(days) { day in
       DaySection(
-        day: day, isToday: day.date == today, next: day.date == today ? next : nil,
+        day: day, tint: trip.tint, isToday: day.date == today, next: day.date == today ? next : nil,
         onAdd: { onAdd(day.date) }, onSelect: onSelect
       ).id(Self.anchor(day.date))
     }
@@ -146,21 +117,22 @@ struct PlanSection: View {
     _ title: String, addLabel: String? = nil, onAdd: (() -> Void)? = nil,
     @ViewBuilder content: () -> Content
   ) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
-      HStack(spacing: 8) {
-        Text(title).typeStyle(.headlineSmall).accessibilityAddTraits(.isHeader)
-        Spacer(minLength: 8)
+    VStack(alignment: .leading, spacing: 8) {
+      SectionHeading(title: title) {
         if let addLabel, let onAdd {
           CircleIconButton(symbol: "plus", label: addLabel, action: onAdd)
         }
-      }.frame(minHeight: 44)
-      VStack(alignment: .leading, spacing: 24) { content() }
+      }
+      VStack(alignment: .leading, spacing: 16) { content() }
     }
   }
 }
 
+/// One day as a grouped surface: a badge with the day's number, the date, and
+/// the day's entries. Today wears an accent ring.
 private struct DaySection: View {
   let day: PlanDay
+  let tint: StampTint
   let isToday: Bool
   let next: String?
   let onAdd: () -> Void
@@ -175,9 +147,14 @@ private struct DaySection: View {
     return formatter.string(from: date)
   }
 
+  private var shape: RoundedRectangle {
+    RoundedRectangle(cornerRadius: Radius.group, style: .continuous)
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
-      HStack(alignment: .center, spacing: 8) {
+      HStack(alignment: .center, spacing: 12) {
+        badge
         ViewThatFits(in: .horizontal) {
           HStack(alignment: .firstTextBaseline, spacing: 8) { heading }
           VStack(alignment: .leading, spacing: 2) { heading }
@@ -187,17 +164,40 @@ private struct DaySection: View {
         Spacer(minLength: 8)
         CircleIconButton(symbol: "plus", label: "Add to \(label)", action: onAdd)
       }
+      .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 8)
       if day.entries.isEmpty {
         Text("Nothing planned").typeStyle(.bodyMedium).foregroundStyle(Palette.mute)
-          .padding(.bottom, 4)
+          .padding(.horizontal, 16).padding(.bottom, 12)
       } else {
         VStack(spacing: 0) {
-          ForEach(day.entries) { entry in
+          ForEach(Array(day.entries.enumerated()), id: \.element.id) { index, entry in
+            if index > 0 { HairlineDivider().padding(.leading, 68) }
             EntryRow(entry: entry, isNext: entry.id == next) { onSelect(entry.item) }
           }
         }
+        .padding(.bottom, 4)
       }
     }
+    .background(Palette.surface, in: shape)
+    .overlay { if isToday { shape.strokeBorder(Palette.glassTint, lineWidth: 2) } }
+  }
+
+  /// The day's number in the trip's tint, or a calendar glyph for a day
+  /// outside the trip.
+  private var badge: some View {
+    Group {
+      if let number = day.dayNumber {
+        Text("\(number)").typeStyle(.titleMedium).monospacedDigit()
+      } else {
+        Image(systemName: "calendar").font(.system(size: 15, weight: .semibold))
+      }
+    }
+    .foregroundStyle(isToday ? Color.white : tint.ink)
+    .frame(width: 40, height: 40)
+    .background(
+      isToday ? Palette.glassTint : tint.wash,
+      in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    .accessibilityHidden(true)
   }
 
   @ViewBuilder private var heading: some View {
@@ -208,9 +208,7 @@ private struct DaySection: View {
       Text(label).typeStyle(.titleLarge)
     }
     if isToday {
-      Text("Today").typeStyle(.labelSmall).foregroundStyle(Palette.accentInk)
-        .padding(.horizontal, 6).padding(.vertical, 2)
-        .background(Palette.accent.opacity(0.45), in: RoundedRectangle(cornerRadius: Radius.chip))
+      GlassPill(text: "Today", tint: Palette.glassTint)
     }
   }
 }
@@ -238,11 +236,10 @@ private struct EntryRow: View {
 
     return Button(action: action) {
       HStack(spacing: 12) {
-        Image(systemName: item.kind.category.symbol).font(.system(size: 16))
-          .foregroundStyle(isNext ? Palette.onAccent : Palette.ink)
-          .frame(width: 40, height: 40)
-          .background(isNext ? Palette.accent : Palette.softCloud, in: Circle())
-          .accessibilityHidden(true)
+        GlyphBadge(
+          symbol: item.kind.category.symbol,
+          fill: isNext ? Palette.glassTint : Palette.softCloud,
+          ink: isNext ? Color.white : backdrop ? Palette.ash : Palette.ink)
         VStack(alignment: .leading, spacing: 2) {
           Text(item.title).typeStyle(backdrop ? .bodyLarge : .titleMedium)
             .foregroundStyle(backdrop ? Palette.ash : Palette.ink)
@@ -254,10 +251,10 @@ private struct EntryRow: View {
         }
         Spacer(minLength: 8)
         if isNext {
-          Text("Next").typeStyle(.labelSmall).foregroundStyle(Palette.accentInk)
+          GlassPill(text: "Next", symbol: "arrow.right", tint: Palette.glassTint)
         }
       }
-      .padding(.vertical, 6).contentShape(Rectangle())
+      .padding(.horizontal, 16).padding(.vertical, 10).contentShape(Rectangle())
     }
     .buttonStyle(.plain)
     .accessibilityElement(children: .combine)

@@ -2,7 +2,7 @@ name: Wayfare
 options:
   bundleIdPrefix: com.wayfare
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "26.0"
 packages:
   WayfareCore:
     path: .

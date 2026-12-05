@@ -40,7 +40,7 @@ struct TripForm: View {
           }
         }.padding(24).frame(maxWidth: 700).frame(maxWidth: .infinity)
       }.scrollDismissesKeyboard(.interactively).canvasScreen().disabled(busy)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
           ActionBar(error: error) {
             PrimaryButton(
               title: isNew ? "Start the ledger" : "Save changes", busy: busy, action: save)
@@ -113,21 +113,23 @@ struct OptionalDatePicker: View {
         .accessibilityValue(value ?? "No date selected")
     }
     .sheet(isPresented: $open) {
+      // No painted background: at a partial height the sheet is the system's glass.
       NavigationStack {
         ScrollView {
           DatePicker(title, selection: $selected, displayedComponents: .date)
-            .datePickerStyle(.graphical).padding(16)
-        }.canvasScreen().navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+            .datePickerStyle(.graphical).padding(.horizontal, 16)
+        }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
           .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { open = false } }
+            ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { open = false } }
             ToolbarItem(placement: .confirmationAction) {
-              Button("Use date") { value = Day.string(selected); open = false }
+              Button(role: .confirm) { value = Day.string(selected); open = false }
+                .accessibilityLabel("Use date")
             }
             ToolbarItem(placement: .bottomBar) {
               if value != nil { Button("Clear date", role: .destructive) { value = nil; open = false } }
             }
           }
-      }.presentationDetents([.large])
+      }.presentationDetents([.medium, .large])
     }
   }
 }
@@ -186,6 +188,8 @@ struct ExpenseForm: View {
         VStack(alignment: .leading, spacing: 16) {
           if readOnly || unsynced {
             VStack(alignment: .leading, spacing: 8) {
+              GlyphBadge(symbol: expense.category.symbol, fill: trip.tint.wash, ink: trip.tint.ink, size: 44)
+                .padding(.bottom, 4)
               Text(expense.title).typeStyle(.titleMedium)
               Text(money(expense.amount, trip.currency)).typeStyle(.displaySmall).monospacedDigit()
               Text("\(expense.category.label) · \(expense.spentOn)").typeStyle(.bodyMedium)
@@ -196,6 +200,8 @@ struct ExpenseForm: View {
                   .foregroundStyle(Palette.ash)
               }
             }
+            .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+            .surface()
             if readOnly {
               Text(
                 "Paid by \(store.name(for: expense.userId)). Only the traveller who added this expense can edit it."
@@ -256,13 +262,13 @@ struct ExpenseForm: View {
                 .typeStyle(.bodySmall).foregroundStyle(Palette.ash)
               }
               .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-              .background(Palette.softCloud, in: RoundedRectangle(cornerRadius: Radius.control))
+              .surface(radius: Radius.control)
             }
             if !isNew { destructiveButton("Delete expense") { deleting = true } }
           }
         }.padding(24).frame(maxWidth: 700).frame(maxWidth: .infinity)
       }.scrollDismissesKeyboard(.interactively).canvasScreen().disabled(busy)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
           // Someone else's expense has nothing to act on, so it gets no bar.
           if !readOnly {
             ActionBar(error: error) {
@@ -280,7 +286,7 @@ struct ExpenseForm: View {
         .navigationTitle(readOnly ? "Expense details" : isNew ? "Add expense" : "Update expense")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(FormDismissal(dirty: dirty && !readOnly && !unsynced, busy: busy,
-          title: readOnly || unsynced ? "Close" : "Cancel"))
+          role: readOnly || unsynced ? .close : .cancel))
         .confirmationDialog(
           "Delete this expense?", isPresented: $deleting, titleVisibility: .visible
         ) {
@@ -302,9 +308,10 @@ struct ExpenseForm: View {
 
   private func destructiveButton(_ title: String, action: @escaping () -> Void) -> some View {
     Button(role: .destructive, action: action) {
-      Text(title).typeStyle(.labelMedium).foregroundStyle(Palette.errorRed)
-        .frame(maxWidth: .infinity, minHeight: 44)
+      Label(title, systemImage: "trash").typeStyle(.labelLarge).foregroundStyle(Palette.errorRed)
+        .frame(maxWidth: .infinity).padding(.vertical, 4)
     }
+    .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
   }
 
   private func save() {
@@ -364,12 +371,13 @@ struct FormDismissal: ViewModifier {
   @State private var discard = false
   let dirty: Bool
   let busy: Bool
-  var title = "Cancel"
+  /// `.close` for a sheet with nothing to lose, which iOS draws as a glass ×.
+  var role: ButtonRole = .cancel
   func body(content: Content) -> some View {
     content
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
-          Button(title) { if dirty { discard = true } else { dismiss() } }.disabled(busy)
+          Button(role: role) { if dirty { discard = true } else { dismiss() } }.disabled(busy)
         }
       }
       .confirmationDialog("Discard your changes?", isPresented: $discard, titleVisibility: .visible) {

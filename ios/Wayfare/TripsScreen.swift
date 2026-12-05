@@ -10,12 +10,12 @@ struct TripsScreen: View {
   @State private var recovery = false
 
   private var sections: [(String, [Trip])] {
-    ["Active trips", "Upcoming trips", "Dates open", "Past trips"].map { title in
+    ["Under way", "Upcoming trips", "Dates open", "Past trips"].map { title in
       (
         title,
         store.trips.filter { trip in
           switch tripPhase(trip) {
-          case .active: title == "Active trips"
+          case .active: title == "Under way"
           case .upcoming: title == "Upcoming trips"
           case .undated: title == "Dates open"
           case .past: title == "Past trips"
@@ -25,50 +25,46 @@ struct TripsScreen: View {
     }
   }
 
+  private var unsyncedCount: Int { store.expenses.filter { $0.syncState != .synced }.count }
+
   var body: some View {
     NavigationStack(path: $path) {
       ScrollView {
-        // Cards read as distinct objects only if the canvas between them is
-        // wide enough to be read as canvas.
-        LazyVStack(alignment: .leading, spacing: 24) {
-          topNav
-          VStack(alignment: .leading, spacing: 20) {
-            Text("Your trips").typeStyle(.displaySmall)
-            NewTripButton { newTrip = true }
-          }.padding(.horizontal, 24)
-          if let notice = store.notice { Notice(text: notice).padding(.horizontal, 24) }
-          if store.expenses.contains(where: { $0.syncState != .synced }) {
-            SecondaryButton(title: "Review unsynced expenses", pill: true) { recovery = true }
-              .padding(.horizontal, 24)
-          }
+        LazyVStack(alignment: .leading, spacing: 16) {
+          if let notice = store.notice { Notice(text: notice) }
+          if unsyncedCount > 0 { unsyncedBanner }
           if store.loading && store.trips.isEmpty {
-            TripLoadingSkeleton().padding(.horizontal, 24)
+            TripLoadingSkeleton()
           } else if store.trips.isEmpty {
-            emptyState.padding(.horizontal, 24)
+            emptyState
           }
           ForEach(sections, id: \.0) { title, trips in
             if !trips.isEmpty {
-              HStack(spacing: 8) {
-                Text(title).typeStyle(.headlineSmall)
-                Text("\(trips.count)").typeStyle(.bodyLarge).foregroundStyle(Palette.ash)
-              }.padding(.horizontal, 24).padding(.top, 8)
-              // Trips still to come get a full card; finished ones are
-              // collected, stamps on a passport page.
-              if title == "Past trips" {
-                stampPage(trips).padding(.horizontal, 24)
-              } else {
+              SectionHeading(title: title, count: trips.count).padding(.top, 12)
+              switch title {
+              // A trip under way leads with what today allows.
+              case "Under way":
                 ForEach(trips) { trip in
-                  NavigationLink(value: trip.id) { listingCard(trip) }
-                    .buttonStyle(.plain).padding(.horizontal, 24)
+                  NavigationLink(value: trip.id) { heroCard(trip) }.buttonStyle(.plain)
+                }
+              // Finished trips are collected, stamps on a passport page.
+              case "Past trips":
+                stampPage(trips)
+              default:
+                ForEach(trips) { trip in
+                  NavigationLink(value: trip.id) { tripCard(trip) }.buttonStyle(.plain)
                 }
               }
             }
           }
-          Spacer(minLength: 12)
-        }.frame(maxWidth: 700).frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 20).padding(.bottom, 24)
+        .frame(maxWidth: 700).frame(maxWidth: .infinity)
       }
       .canvasScreen().refreshable { await store.refresh() }
-      .toolbar(.hidden, for: .navigationBar)
+      .navigationTitle("Your trips")
+      .navigationBarTitleDisplayMode(.large)
+      .toolbar { toolbar }
       .navigationDestination(for: String.self) { TripDetailScreen(tripId: $0) }
       .sheet(isPresented: $newTrip) { TripForm(trip: Trip(), isNew: true) { path.append($0) } }
       .sheet(isPresented: $joining) { JoinForm { path.append($0) } }
@@ -88,68 +84,110 @@ struct TripsScreen: View {
     }
   }
 
-  /// Top nav: the accent wordmark, then join and account as circular controls.
-  private var topNav: some View {
-    HStack(spacing: 8) {
-      HStack(spacing: 8) {
-        Image(systemName: "airplane.departure").font(.system(size: 20, weight: .medium))
-        Text("wayfare").typeStyle(.headlineSmall)
-      }.foregroundStyle(Palette.accentInk)
-      Spacer(minLength: 0)
-      CircleIconButton(symbol: "ticket", label: "Join a trip") { joining = true }
+  /// The wordmark on the leading edge, join and account sharing one glass
+  /// group on the trailing edge, and the one prominent action, New trip,
+  /// floating at the bottom.
+  @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+    ToolbarItem(placement: .topBarLeading) {
+      HStack(spacing: 6) {
+        Image(systemName: "airplane.departure").font(.system(size: 15, weight: .semibold))
+        Text("wayfare").typeStyle(.titleMedium)
+      }
+      .foregroundStyle(Palette.accentInk)
+      .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+    .sharedBackgroundVisibility(.hidden)
+    ToolbarItemGroup(placement: .topBarTrailing) {
+      Button("Join a trip", systemImage: "ticket") { joining = true }
       Menu {
         Button("Refresh", systemImage: "arrow.clockwise") { Task { await store.refresh() } }
-        Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive)
-        { signout = true }
+        Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+          signout = true
+        }
       } label: {
-        Image(systemName: "person.crop.circle").font(.system(size: 16, weight: .medium))
-          .foregroundStyle(Palette.ink).frame(width: 44, height: 44)
-          .background(Palette.softCloud, in: Circle())
-      }.accessibilityLabel("Account")
-    }.padding(.horizontal, 24).padding(.top, 8)
+        Label("Account", systemImage: "person.crop.circle")
+      }
+    }
+    ToolbarSpacer(.flexible, placement: .bottomBar)
+    ToolbarItem(placement: .bottomBar) {
+      Button { newTrip = true } label: {
+        Label("New trip", systemImage: "plus").labelStyle(.titleAndIcon).typeStyle(.labelLarge)
+          .padding(.horizontal, 6)
+      }
+      .buttonStyle(.glassProminent).tint(Palette.glassTint)
+    }
   }
 
+  /// Entries that have not reached the server, kept in view until resolved.
+  private var unsyncedBanner: some View {
+    Button { recovery = true } label: {
+      HStack(spacing: 14) {
+        GlyphBadge(symbol: "icloud.slash", fill: Palette.surface, ink: Palette.errorRed, size: 40)
+        VStack(alignment: .leading, spacing: 2) {
+          Text(unsyncedCount == 1 ? "1 expense not synced" : "\(unsyncedCount) expenses not synced")
+            .typeStyle(.titleMedium)
+          Text("Review them before signing out.").typeStyle(.bodyMedium).foregroundStyle(Palette.ash)
+        }
+        Spacer(minLength: 8)
+        Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+          .foregroundStyle(Palette.ash)
+      }
+      .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+      .surface(Palette.errorWash, radius: Radius.group)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+    .accessibilityHint("Opens unsynced expenses")
+  }
+
+  /// The empty slot the first stamp will fill: a dashed, tilted stamp outline.
   private var emptyState: some View {
     VStack(spacing: 0) {
-      Image(systemName: "safari").font(.system(size: 28, weight: .light))
-        .foregroundStyle(Palette.accentInk).frame(width: 64, height: 64)
-        .background(Palette.canvas, in: Circle())
-      Text("Good trips start here").typeStyle(.titleLarge).padding(.top, 18)
-      Text("Add a trip, set a budget, and log each cost as it lands.")
+      Image(systemName: "plus").font(.system(size: 22, weight: .semibold))
+        .foregroundStyle(Palette.accentInk).frame(width: 72, height: 88)
+        .background(Palette.accent.opacity(0.5), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+          RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .stroke(Palette.accentInk.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [4.5, 3])))
+        .rotationEffect(.degrees(-4))
+        .accessibilityHidden(true)
+      Text("Good trips start here").typeStyle(.titleLarge).padding(.top, 22)
+      Text("Add a trip, set a budget, and log each cost as it lands. Each one earns a stamp.")
         .typeStyle(.bodyMedium).foregroundStyle(Palette.ash).multilineTextAlignment(.center)
         .padding(.top, 6)
-      Button("I have an invite code") { joining = true }
-        .typeStyle(.labelMedium).foregroundStyle(Palette.ink).padding(.top, 12)
+      Button("I have an invite code", systemImage: "ticket") { joining = true }
+        .typeStyle(.labelLarge).foregroundStyle(Palette.ink)
+        .buttonStyle(.glass).buttonBorderShape(.capsule).controlSize(.large)
+        .padding(.top, 18)
     }
-    .frame(maxWidth: .infinity).padding(32)
-    .background(Palette.softCloud, in: RoundedRectangle(cornerRadius: Radius.card))
+    .frame(maxWidth: .infinity).padding(28)
+    .surface()
   }
 
-  /// A trip card led by its passport stamp. The stamp names the place, so the
-  /// card names the trip, when it runs, and what it has cost so far.
-  private func listingCard(_ trip: Trip) -> some View {
-    let spent = budgetSummary(trip, expenses: store.expensesByTrip[trip.id] ?? []).spent
+  private func meta(_ trip: Trip) -> String {
     let travellers = store.members.filter { $0.tripId == trip.id }.count
     // An undated trip's section and stamp already say so; don't say it a third time.
     let dated = trip.startDate != nil || trip.endDate != nil
-    let meta = [
+    return [
       dated ? dateRange(trip.startDate, trip.endDate) : nil,
       travellers > 1 ? "\(travellers) travellers" : nil,
     ].compactMap { $0 }.joined(separator: " · ")
-    let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+  }
+
+  /// A trip card led by its passport stamp, on a wash of the stamp's own tint.
+  /// The stamp names the place, so the card names the trip, when it runs,
+  /// and what it has cost so far.
+  private func tripCard(_ trip: Trip) -> some View {
+    let spent = budgetSummary(trip, expenses: store.expensesByTrip[trip.id] ?? []).spent
+    let meta = meta(trip)
+    let tint = trip.tint
     return HStack(spacing: 20) {
       Stamp(trip: trip)
       VStack(alignment: .leading, spacing: 0) {
         // Past and undated trips sit under a section title that already says
         // so; only a countdown earns the pill.
-        switch tripPhase(trip) {
-        case .active, .upcoming:
-          Text(phaseLabel(trip)).typeStyle(.labelSmall).foregroundStyle(Palette.ink)
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(Palette.softCloud, in: RoundedRectangle(cornerRadius: Radius.card))
-            .padding(.bottom, 12)
-        case .past, .undated:
-          EmptyView()
+        if case .upcoming = tripPhase(trip) {
+          GlassPill(text: phaseLabel(trip), symbol: "clock", tint: tint.glass).padding(.bottom, 12)
         }
         Text(trip.name).typeStyle(.titleLarge).lineLimit(1)
         if !meta.isEmpty {
@@ -161,13 +199,69 @@ struct TripsScreen: View {
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .padding(.leading, 16).padding(.trailing, 20).padding(.vertical, 20)
-    .background(Palette.canvas, in: shape)
-    // The shadow vanishes on the dark canvas; the hairline keeps the edge.
-    .overlay(shape.stroke(Palette.hairline, lineWidth: 1))
-    .shadow(color: .black.opacity(0.08), radius: 12, x: 0, y: 6)
+    .background {
+      LinearGradient(
+        stops: [
+          .init(color: tint.wash.opacity(0.85), location: 0),
+          .init(color: tint.wash.opacity(0), location: 0.62),
+        ], startPoint: .leading, endPoint: .trailing)
+    }
+    .surface()
+    .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     .foregroundStyle(Palette.ink)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel("\(trip.name), \(stampLabel(trip)), \(phaseLabel(trip)), \(meta.isEmpty ? "" : "\(meta), ")\(spendText(trip, spent: spent))")
+    .accessibilityHint("Opens trip details")
+  }
+
+  /// A trip under way, wholly in its tint: the day it is on, what today allows,
+  /// and the budget so far.
+  private func heroCard(_ trip: Trip) -> some View {
+    let summary = budgetSummary(trip, expenses: store.expensesByTrip[trip.id] ?? [])
+    let meta = meta(trip)
+    let tint = trip.tint
+    let over = trip.budget > 0 && summary.remaining < 0
+    return VStack(alignment: .leading, spacing: 18) {
+      HStack(spacing: 20) {
+        Stamp(trip: trip)
+        VStack(alignment: .leading, spacing: 6) {
+          GlassPill(text: phaseLabel(trip), symbol: "location.fill", tint: tint.glass)
+            .padding(.bottom, 6)
+          Text(trip.name).typeStyle(.headlineSmall).lineLimit(2)
+          if !meta.isEmpty {
+            Text(meta).typeStyle(.bodyMedium).foregroundStyle(Palette.charcoal).lineLimit(1)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      VStack(alignment: .leading, spacing: 10) {
+        if !over, let available = summary.availablePerDay {
+          // Concatenated Text takes a font, not a type style; tracking is the default's.
+          (Text(moneyShort(available, trip.currency)).font(TypeStyle.headlineMedium.font)
+            + Text("  left for today").font(TypeStyle.bodyMedium.font))
+            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+        } else {
+          Text(spendText(trip, spent: summary.spent)).typeStyle(.titleMedium).monospacedDigit()
+            .foregroundStyle(over ? Palette.errorRed : Palette.ink)
+        }
+        if trip.budget > 0 {
+          BudgetMeter(
+            spent: summary.spent, budget: trip.budget, fill: tint.ink,
+            track: Palette.surface.opacity(0.6), height: 8)
+          Text(spendText(trip, spent: summary.spent)).typeStyle(.bodySmall)
+            .foregroundStyle(Palette.charcoal).monospacedDigit()
+        }
+      }
+      .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+      .surface(Palette.surface.opacity(0.7), radius: Radius.group)
+    }
+    .padding(18)
+    .surface(tint.wash)
+    .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    .foregroundStyle(Palette.ink)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(trip.name), \(stampLabel(trip)), \(phaseLabel(trip)), \(meta.isEmpty ? "" : "\(meta), ")\(spendText(trip, spent: summary.spent))")
     .accessibilityHint("Opens trip details")
   }
 
@@ -179,7 +273,7 @@ struct TripsScreen: View {
         (Text(moneyShort(spent, trip.currency)).foregroundColor(Palette.ink)
           + Text(" of \(moneyShort(trip.budget, trip.currency))").foregroundColor(Palette.ash))
           .typeStyle(.labelMedium).monospacedDigit().lineLimit(1)
-        BudgetMeter(spent: spent, budget: trip.budget)
+        BudgetMeter(spent: spent, budget: trip.budget, fill: trip.tint.ink)
       }
     } else {
       Text(spendText(trip, spent: spent)).typeStyle(.labelMedium).monospacedDigit()
@@ -203,8 +297,8 @@ struct TripsScreen: View {
   /// trip and its total underneath.
   private func stampPage(_ trips: [Trip]) -> some View {
     LazyVGrid(
-      columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)],
-      spacing: 28
+      columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+      spacing: 8
     ) {
       ForEach(trips) { trip in
         let spent = budgetSummary(trip, expenses: store.expensesByTrip[trip.id] ?? []).spent
@@ -226,40 +320,8 @@ struct TripsScreen: View {
         }.buttonStyle(.plain)
       }
     }
-  }
-
-}
-
-/// The way into a new trip, drawn as the empty slot the next stamp will fill:
-/// a dashed, tilted stamp outline holding the plus, on a wash of the accent.
-private struct NewTripButton: View {
-  let action: () -> Void
-  var body: some View {
-    Button(action: action) {
-      HStack(spacing: 16) {
-        Image(systemName: "plus").font(.system(size: 20, weight: .semibold))
-          .foregroundStyle(Palette.accentInk).frame(width: 52, height: 52)
-          .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-              .stroke(Palette.accentInk.opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [4.5, 3])))
-          .rotationEffect(.degrees(-3))
-        VStack(alignment: .leading, spacing: 2) {
-          Text("New trip").typeStyle(.titleMedium).foregroundStyle(Palette.ink)
-          Text("Start your next stamp").typeStyle(.bodyMedium).foregroundStyle(Palette.ash)
-        }
-        Spacer(minLength: 0)
-        Image(systemName: "arrow.right").font(.system(size: 15, weight: .semibold))
-          .foregroundStyle(Palette.accentInk)
-      }
-      .padding(.horizontal, 16).padding(.vertical, 14)
-      .background(Color(light: 0xEBF2FA, dark: 0x1E2833), in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-      .overlay(
-        RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-          .stroke(Palette.accentInk.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel("New trip")
+    .padding(8)
+    .surface()
   }
 }
 
@@ -280,13 +342,13 @@ struct JoinForm: View {
             .textInputAutocapitalization(.characters).autocorrectionDisabled()
         }.padding(24).frame(maxWidth: 700).frame(maxWidth: .infinity)
       }.canvasScreen()
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
           ActionBar { PrimaryButton(title: "Join trip", busy: busy, action: join) }
         }
         .navigationTitle("Join a trip").navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button("Cancel") {
+            Button(role: .cancel) {
               store.pendingInvite = ""
               dismiss()
             }.disabled(busy)
@@ -324,32 +386,49 @@ struct UnsyncedScreen: View {
   @State private var error: String?
   var body: some View {
     NavigationStack {
-      List {
-        if let error { Notice(text: error, isError: true) }
-        ForEach(store.expenses.filter { $0.syncState != .synced }) { expense in
-          VStack(alignment: .leading, spacing: 10) {
-            Text(expense.title).typeStyle(.titleMedium)
-            Text("Ledger amount: \(money(expense.amount)) · \(expense.spentOn)")
-              .typeStyle(.bodyMedium).foregroundStyle(Palette.ash)
-            Text(
-              expense.syncState == .failed
-                ? "Not saved. Excluded from totals." : "Saved on this device. Waiting to sync."
-            ).typeStyle(.bodyMedium)
-            if let reason = expense.syncError {
-              Text(reason).typeStyle(.bodySmall).foregroundStyle(Palette.ash)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          if let error { Notice(text: error, isError: true) }
+          ForEach(store.expenses.filter { $0.syncState != .synced }) { expense in
+            let failed = expense.syncState == .failed
+            VStack(alignment: .leading, spacing: 10) {
+              HStack(spacing: 12) {
+                GlyphBadge(
+                  symbol: failed ? "exclamationmark.icloud" : "icloud.and.arrow.up",
+                  fill: failed ? Palette.errorWash : Palette.softCloud,
+                  ink: failed ? Palette.errorRed : Palette.ink)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(expense.title).typeStyle(.titleMedium)
+                  Text("\(money(expense.amount)) · \(expense.spentOn)")
+                    .typeStyle(.bodyMedium).foregroundStyle(Palette.ash).monospacedDigit()
+                }
+              }
+              Text(failed ? "Not saved. Excluded from totals." : "Saved on this device. Waiting to sync.")
+                .typeStyle(.bodyMedium)
+              if let reason = expense.syncError {
+                Text(reason).typeStyle(.bodySmall).foregroundStyle(Palette.ash)
+              }
+              HStack(spacing: 10) {
+                Button("Try again", systemImage: "arrow.clockwise") {
+                  run { try await store.retryExpense(expense) }
+                }
+                .buttonStyle(.glass).buttonBorderShape(.capsule).foregroundStyle(Palette.ink)
+                if failed {
+                  Button("Discard", systemImage: "trash", role: .destructive) { deleting = expense }
+                    .buttonStyle(.glass).buttonBorderShape(.capsule).foregroundStyle(Palette.errorRed)
+                }
+              }
+              .typeStyle(.labelMedium).padding(.top, 2)
             }
-            Button("Try again") { run { try await store.retryExpense(expense) } }
-              .typeStyle(.labelMedium).foregroundStyle(Palette.ink)
-            if expense.syncState == .failed {
-              Button("Discard", role: .destructive) { deleting = expense }
-                .typeStyle(.labelMedium).foregroundStyle(Palette.errorRed)
-            }
-          }.padding(.vertical, 8)
+            .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .surface(radius: Radius.group)
+          }
         }
+        .padding(20).frame(maxWidth: 700).frame(maxWidth: .infinity)
       }.canvasScreen().disabled(busy).navigationTitle("Unsynced expenses")
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {
-            Button("Done") { dismiss() }.disabled(busy)
+            Button(role: .close) { dismiss() }.disabled(busy)
           }
         }
         .confirmationDialog(

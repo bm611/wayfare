@@ -24,6 +24,7 @@ struct AuthScreen: View {
   var body: some View {
     NavigationStack {
       ZStack {
+        // The photograph is the content; the form is the control floating on it.
         GeometryReader { geometry in
           Image(uiImage: loginBackgroundImage)
             .resizable()
@@ -32,111 +33,136 @@ struct AuthScreen: View {
             .clipped()
         }
         .ignoresSafeArea()
-        LinearGradient(
-          stops: [
-            .init(color: Palette.canvas.opacity(0.04), location: 0),
-            .init(color: Palette.canvas.opacity(0.5), location: 0.28),
-            .init(color: Palette.canvas.opacity(0.82), location: 0.48),
-            .init(color: Palette.canvas.opacity(0.9), location: 1),
-          ],
-          startPoint: .top, endPoint: .bottom
-        ).ignoresSafeArea()
-        ScrollView {
-          VStack(alignment: .leading, spacing: 24) {
-            HStack(spacing: 8) {
-              Image(systemName: "airplane.departure").font(.system(size: 20, weight: .medium))
-              Text("wayfare").typeStyle(.headlineSmall)
-            }.foregroundStyle(Palette.accentInk).padding(.top, 12)
-            VStack(alignment: .leading, spacing: 14) {
-              Text(store.recovery ? "A fresh start." : "Go places.\nKeep count.")
-                .typeStyle(.displaySmall)
-              Text(
-                store.recovery
-                  ? "Choose a new password for your account."
-                  : "A little ledger for your next big chapter."
-              ).typeStyle(.bodyMedium).foregroundStyle(Palette.ink.opacity(0.76))
+        .accessibilityHidden(true)
+        GeometryReader { geometry in
+          ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+              Spacer(minLength: 120)
+              panel
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 12)
-            if !store.configured {
-              Notice(
-                text:
-                  "Add your public Supabase configuration to ios/Config/Local.xcconfig, then rebuild the app."
-              )
-            }
-            if let error { Notice(text: error, isError: true) }
-            if let notice = store.notice { Notice(text: notice) }
-            VStack(alignment: .leading, spacing: 16) {
-              if signup && !store.recovery { field("Your name", text: $name, content: .name) }
-              if !store.recovery { field("Email address", text: $email, content: .emailAddress) }
-              LabeledField(label: "Password", error: fieldErrors["password"]) {
-                SecureField("At least 6 characters", text: $password)
-                  .textContentType(signup || store.recovery ? .newPassword : .password)
-                  .typeStyle(.bodyLarge).accessibilityLabel("Password")
-              }
-            }
-            PrimaryButton(
-              title: store.recovery ? "Update password" : signup ? "Create account" : "Sign in",
-              busy: busy
-            ) {
-              fieldErrors = [:]
-              if !store.recovery && !email.contains("@") {
-                fieldErrors["email"] = "Enter a valid email address."
-                return
-              }
-              if signup && !store.recovery && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                fieldErrors["name"] = "Enter the name your travel companions will see."
-                return
-              }
-              guard password.count >= 6 else {
-                fieldErrors["password"] = "Use at least six characters for your password."
-                return
-              }
-              run {
-                if store.recovery {
-                  try await store.updatePassword(password)
-                } else if signup {
-                  try await store.signUp(name: name, email: email, password: password)
-                } else {
-                  try await store.signIn(email: email, password: password)
-                }
-              }
-            }.disabled(!store.configured)
-            if !store.recovery {
-              SecondaryButton(title: "Continue with Google", icon: "person.badge.key") {
-                run { try await store.signInWithGoogle() }
-              }
-              VStack(spacing: 4) {
-                Button(signup ? "Already have an account? Sign in" : "New here? Create an account") {
-                  signup.toggle()
-                  fieldErrors = [:]
-                  error = nil
-                  store.notice = nil
-                }.typeStyle(.labelMedium).foregroundStyle(Palette.ink)
-                Button("Forgot your password?") {
-                  run {
-                    guard validateEmail() else { return }
-                    try await store.resetPassword(email: email)
-                  }
-                }.typeStyle(.bodyMedium).foregroundStyle(Palette.ash)
-                Button("Resend confirmation email") {
-                  run {
-                    guard validateEmail() else { return }
-                    try await store.resendConfirmation(email: email)
-                  }
-                }.typeStyle(.bodyMedium).foregroundStyle(Palette.ash)
-              }.frame(maxWidth: .infinity)
-            } else {
-              Button("Back to sign in") { run { try await store.signOut() } }
-                .typeStyle(.labelMedium).foregroundStyle(Palette.ink)
-                .frame(maxWidth: .infinity)
-            }
+            .padding(.horizontal, 16).padding(.bottom, 12)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .bottom)
           }
-          .disabled(busy || !store.configured).padding(24).frame(maxWidth: 480)
-          .frame(maxWidth: .infinity)
+          .scrollContentBackground(.hidden)
+          .scrollDismissesKeyboard(.interactively)
+          .foregroundStyle(Palette.ink)
         }
-        .scrollContentBackground(.hidden)
-        .foregroundStyle(Palette.ink)
+      }
+    }
+  }
+
+  /// The whole form on one pane of glass over the photograph.
+  private var panel: some View {
+    VStack(alignment: .leading, spacing: 20) {
+      HStack(spacing: 8) {
+        Image(systemName: "airplane.departure").font(.system(size: 18, weight: .semibold))
+        Text("wayfare").typeStyle(.titleLarge)
+      }.foregroundStyle(Palette.accentInk)
+      VStack(alignment: .leading, spacing: 8) {
+        Text(store.recovery ? "A fresh start." : "Go places.\nKeep count.")
+          .typeStyle(.displaySmall).fixedSize(horizontal: false, vertical: true)
+        Text(
+          store.recovery
+            ? "Choose a new password for your account."
+            : "A little ledger for your next big chapter."
+        ).typeStyle(.bodyMedium).foregroundStyle(Palette.charcoal)
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      if !store.configured {
+        Notice(
+          text:
+            "Add your public Supabase configuration to ios/Config/Local.xcconfig, then rebuild the app."
+        )
+      }
+      if let error { Notice(text: error, isError: true) }
+      if let notice = store.notice { Notice(text: notice) }
+      if !store.recovery {
+        Picker("Account", selection: $signup) {
+          Text("Sign in").tag(false)
+          Text("Create account").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .onChange(of: signup) {
+          fieldErrors = [:]
+          error = nil
+          store.notice = nil
+        }
+      }
+      VStack(alignment: .leading, spacing: 16) {
+        if signup && !store.recovery { field("Your name", text: $name, content: .name) }
+        if !store.recovery { field("Email address", text: $email, content: .emailAddress) }
+        LabeledField(label: "Password", error: fieldErrors["password"]) {
+          SecureField("At least 6 characters", text: $password)
+            .textContentType(signup || store.recovery ? .newPassword : .password)
+            .typeStyle(.bodyLarge).accessibilityLabel("Password")
+        }
+      }
+      VStack(spacing: 12) {
+        PrimaryButton(
+          title: store.recovery ? "Update password" : signup ? "Create account" : "Sign in",
+          busy: busy, action: submit
+        ).disabled(!store.configured)
+        if !store.recovery {
+          SecondaryButton(title: "Continue with Google", icon: "person.badge.key") {
+            run { try await store.signInWithGoogle() }
+          }
+        }
+      }
+      if !store.recovery {
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 16) { helpLinks }
+          VStack(alignment: .leading, spacing: 4) { helpLinks }
+        }
+        .frame(maxWidth: .infinity)
+      } else {
+        Button("Back to sign in") { run { try await store.signOut() } }
+          .typeStyle(.labelMedium).foregroundStyle(Palette.ink)
+          .frame(maxWidth: .infinity, minHeight: 44)
+      }
+    }
+    .disabled(busy || !store.configured)
+    .padding(24)
+    .glassEffect(.regular, in: .rect(cornerRadius: Radius.panel, style: .continuous))
+    .animation(.smooth(duration: 0.25), value: signup)
+  }
+
+  @ViewBuilder private var helpLinks: some View {
+    Button("Forgot your password?") {
+      run {
+        guard validateEmail() else { return }
+        try await store.resetPassword(email: email)
+      }
+    }.typeStyle(.bodyMedium).foregroundStyle(Palette.charcoal).frame(minHeight: 44)
+    Button("Resend confirmation email") {
+      run {
+        guard validateEmail() else { return }
+        try await store.resendConfirmation(email: email)
+      }
+    }.typeStyle(.bodyMedium).foregroundStyle(Palette.charcoal).frame(minHeight: 44)
+  }
+
+  private func submit() {
+    fieldErrors = [:]
+    if !store.recovery && !email.contains("@") {
+      fieldErrors["email"] = "Enter a valid email address."
+      return
+    }
+    if signup && !store.recovery && name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      fieldErrors["name"] = "Enter the name your travel companions will see."
+      return
+    }
+    guard password.count >= 6 else {
+      fieldErrors["password"] = "Use at least six characters for your password."
+      return
+    }
+    run {
+      if store.recovery {
+        try await store.updatePassword(password)
+      } else if signup {
+        try await store.signUp(name: name, email: email, password: password)
+      } else {
+        try await store.signIn(email: email, password: password)
       }
     }
   }
