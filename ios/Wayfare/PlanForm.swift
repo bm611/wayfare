@@ -7,6 +7,11 @@ struct PlanEditing: Identifiable {
   let id = UUID()
   var item: PlanItem?
   var date = ""
+  /// A new item filled in already, such as one read from a pasted booking.
+  var draft: PlanDraft?
+  /// Set when the form only corrects a draft: "Done" hands it back here and
+  /// nothing is saved.
+  var onDone: ((PlanDraft) -> Void)?
 }
 
 /// How each kind words its form. Mirrors `FORM` in the web's PlanItemSheet.
@@ -99,6 +104,7 @@ struct PlanItemForm: View {
   @Environment(\.dynamicTypeSize) private var textSize
   let trip: Trip
   let item: PlanItem?
+  private let onDone: ((PlanDraft) -> Void)?
   private let initial: PlanDraft
   @State private var draft: PlanDraft
   @State private var errors = PlanErrors()
@@ -111,18 +117,22 @@ struct PlanItemForm: View {
   init(trip: Trip, editing: PlanEditing) {
     self.trip = trip
     item = editing.item
-    let start = editing.item.map { PlanDraft($0) } ?? PlanDraft(kind: .activities, startDate: editing.date)
+    onDone = editing.onDone
+    let start =
+      editing.item.map { PlanDraft($0) } ?? editing.draft
+      ?? PlanDraft(kind: .activities, startDate: editing.date)
     initial = start
     _draft = State(initialValue: start)
-    // Open "More details" when the item already has something in it.
+    // Open "More details" when something is already in it.
     _more = State(
-      initialValue: editing.item.map { item in
-        item.confirmation != nil || item.note != nil
-          || PlanDetailField.allCases.contains { !mainDetails.contains($0) && item.details[$0] != nil }
-      } ?? false)
+      initialValue: !start.confirmation.isEmpty || !start.note.isEmpty
+        || start.details.contains { !mainDetails.contains($0.key) && !$0.value.isEmpty })
   }
 
   private var words: PlanFormWords { PlanFormWords(draft.kind) }
+  private var submitTitle: String {
+    onDone != nil ? "Done" : item == nil ? "Add to plan" : "Save changes"
+  }
   private var fields: [PlanDetailField] { planDetailFields(draft.kind) }
 
   var body: some View {
@@ -196,10 +206,11 @@ struct PlanItemForm: View {
       }.scrollDismissesKeyboard(.interactively).canvasScreen().disabled(busy)
         .safeAreaBar(edge: .bottom, spacing: 0) {
           ActionBar(error: error) {
-            PrimaryButton(title: item == nil ? "Add to plan" : "Save changes", busy: busy, action: save)
+            PrimaryButton(title: submitTitle, busy: busy, action: save)
           }
         }
-        .navigationTitle(item == nil ? "What's the plan?" : "Change the details")
+        .navigationTitle(
+          onDone != nil ? "Check the details" : item == nil ? "What's the plan?" : "Change the details")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(FormDismissal(dirty: draft != initial, busy: busy))
         .confirmationDialog(
@@ -333,6 +344,11 @@ struct PlanItemForm: View {
     guard lengthErrors.isEmpty else {
       // An over-long field may sit behind "More details".
       more = true
+      return
+    }
+    if let onDone {
+      onDone(checked)
+      dismiss()
       return
     }
     perform {

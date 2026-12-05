@@ -70,6 +70,12 @@ android {
                 "https://getwayfare.netlify.app/.netlify/functions/trip-cover-background"
             }),
         )
+        // Reads a pasted booking into plan drafts (netlify/functions/read-booking.mts).
+        buildConfigField(
+            "String",
+            "BOOKING_ENDPOINT",
+            quoted(configured("BOOKING_ENDPOINT").ifBlank { "https://getwayfare.netlify.app/api/read-booking" }),
+        )
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -111,6 +112,8 @@ fun LazyListScope.planSection(
     onRetry: () -> Unit,
     onAdd: (LocalDate?) -> Unit,
     onSelect: (PlanItem) -> Unit,
+    /** Read flights, stays and plans out of a pasted booking. */
+    onImport: () -> Unit,
 ) {
     if (loading) {
         item(key = "plan-loading") { LoadingState("Loading the plan") }
@@ -128,8 +131,11 @@ fun LazyListScope.planSection(
         EmptyState(
             Icons.Outlined.Map, MaterialShapes.Clover8Leaf,
             title = "Nothing planned yet",
-            body = "Add flights, stays and things to do, and they fall into place day by day.",
-        )
+            body = "Add flights, stays and things to do, and they fall into place day by day. " +
+                "Or paste a confirmation email and Wayfare picks out the details.",
+        ) {
+            SecondaryButton("Paste a booking", icon = Icons.Outlined.ContentPaste, onClick = onImport)
+        }
     }
 
     // Quiet stretches of a long trip fold into one row each, so only the days
@@ -425,17 +431,24 @@ fun PlanItemFormDialog(
     onDismiss: () -> Unit,
     onSave: suspend (PlanDraft) -> Result<*>,
     onDelete: (suspend () -> Result<*>)? = null,
+    /** A new item filled in already, such as one read from a pasted booking. */
+    prefill: PlanDraft? = null,
+    /** Wording for when the form isn't simply adding to the plan. */
+    title: String? = null,
+    saveLabel: String? = null,
 ) {
-    val initial = remember(item?.id, defaultDate) { item?.toDraft() ?: PlanDraft(startDate = defaultDate) }
-    var draft by rememberSaveable(item?.id, defaultDate) { mutableStateOf(initial) }
+    val initial = remember(item?.id, defaultDate, prefill) { item?.toDraft() ?: prefill ?: PlanDraft(startDate = defaultDate) }
+    var draft by rememberSaveable(item?.id, defaultDate, prefill) { mutableStateOf(initial) }
     var errors by remember { mutableStateOf(com.wayfare.app.core.PlanErrors()) }
     var failure by rememberSaveable { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf(false) }
-    var more by rememberSaveable(item?.id) {
+    // Open the extra fields whenever something is already in them.
+    var more by rememberSaveable(item?.id, prefill) {
         mutableStateOf(
-            item != null && (item.confirmation != null || item.note != null || item.details.keys.any { it !in MAIN_DETAILS }),
+            initial.confirmation.isNotBlank() || initial.note.isNotBlank() ||
+                initial.details.any { (key, value) -> key !in MAIN_DETAILS && value.isNotBlank() },
         )
     }
     val scope = rememberCoroutineScope()
@@ -474,9 +487,9 @@ fun PlanItemFormDialog(
     FormSheet(
         onDismissRequest = ::dismiss,
         canDismiss = !dirty && !busy,
-        title = if (item == null) "What's the plan?" else "Change the details",
+        title = title ?: if (item == null) "What's the plan?" else "Change the details",
         confirmButton = {
-            PrimaryButton(if (item == null) "Add to plan" else "Save changes", busy = busy) {
+            PrimaryButton(saveLabel ?: if (item == null) "Add to plan" else "Save changes", busy = busy) {
                 // A kind without an end never keeps one left over from another kind.
                 val checked = if (draft.kind.hasEnd()) draft else draft.copy(endDate = null, endTime = null)
                 errors = validatePlanDraft(checked)

@@ -135,6 +135,7 @@ class TripDetailViewModel(
     suspend fun createPlanItem(draft: PlanDraft) = runCatching { repository.createPlanItem(tripId, draft.toWrite()) }
     suspend fun updatePlanItem(id: String, draft: PlanDraft) = runCatching { repository.updatePlanItem(id, draft.toWrite()) }
     suspend fun deletePlanItem(id: String) = runCatching { repository.deletePlanItem(id) }
+    suspend fun readBooking(text: String) = runCatching { repository.readBooking(tripId, text, java.time.LocalDate.now()) }
     suspend fun removeMember(userId: String) = runCatching { repository.removeMember(tripId, userId) }
     suspend fun leaveTrip() = runCatching { repository.leaveTrip(tripId) }
 

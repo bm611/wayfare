@@ -21,6 +21,7 @@ struct TripDetailScreen: View {
   /// Plan or Budget; nil until chosen, which opens on the one the trip's phase suits.
   @State private var tripView: TripView?
   @State private var planEditing: PlanEditing?
+  @State private var importing = false
   /// During the trip the plan opens on today, once, so a later edit never yanks it back.
   @State private var openedPlan = false
   @Namespace private var glass
@@ -66,7 +67,8 @@ struct TripDetailScreen: View {
                   trip: trip, items: planItems, error: store.planError,
                   onRetry: { Task { await store.refresh() } },
                   onAdd: { planEditing = PlanEditing(item: nil, date: $0 ?? "") },
-                  onSelect: { planEditing = PlanEditing(item: $0) }
+                  onSelect: { planEditing = PlanEditing(item: $0) },
+                  onImport: { importing = true }
                 )
               } else {
                 budgetHero(trip)
@@ -112,6 +114,7 @@ struct TripDetailScreen: View {
             trip: trip, expense: expense, isNew: !entries.contains { $0.id == expense.id })
         }
         .sheet(item: $planEditing) { PlanItemForm(trip: trip, editing: $0) }
+        .sheet(isPresented: $importing) { BookingImportForm(trip: trip, items: planItems) }
         .sheet(isPresented: $editTrip) { TripForm(trip: trip, isNew: false) { _ in } }
         .sheet(isPresented: $sharing) { SharingScreen(trip: trip) }
         .confirmationDialog(
@@ -167,6 +170,12 @@ struct TripDetailScreen: View {
       .frame(minWidth: 180, maxWidth: 240)
     }
     ToolbarSpacer(.flexible, placement: .bottomBar)
+    // Reading a pasted booking belongs to the plan, so it steps aside on Budget.
+    if current == .plan {
+      ToolbarItem(placement: .bottomBar) {
+        Button("Paste a booking", systemImage: "doc.on.clipboard") { importing = true }
+      }
+    }
     ToolbarItem(placement: .bottomBar) {
       Button {
         if current == .plan {

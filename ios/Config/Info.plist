@@ -27,6 +27,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>BOOKING_ENDPOINT</key>
+	<string>$(BOOKING_ENDPOINT)</string>
 	<key>COVER_ENDPOINT</key>
 	<string>$(COVER_ENDPOINT)</string>
 	<key>LSRequiresIPhoneOS</key>

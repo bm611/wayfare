@@ -21,6 +21,8 @@ struct PlanSection: View {
   /// Add an item starting on this day, or undated when nil.
   let onAdd: (String?) -> Void
   let onSelect: (PlanItem) -> Void
+  /// Read flights, stays and plans out of a pasted booking.
+  let onImport: () -> Void
 
   var body: some View {
     let layout = layoutPlan(items, startDate: trip.startDate, endDate: trip.endDate)
@@ -96,8 +98,13 @@ struct PlanSection: View {
     VStack(spacing: 10) {
       GlyphBadge(symbol: "map", fill: trip.tint.wash, ink: trip.tint.ink, size: 56)
       Text("Nothing planned yet").typeStyle(.titleMedium)
-      Text("Add flights, stays and things to do, and they fall into place day by day.")
-        .typeStyle(.bodyMedium).foregroundStyle(Palette.ash).multilineTextAlignment(.center)
+      Text(
+        "Add flights, stays and things to do, and they fall into place day by day. Or paste a confirmation email and Wayfare picks out the details."
+      )
+      .typeStyle(.bodyMedium).foregroundStyle(Palette.ash).multilineTextAlignment(.center)
+      Button("Paste a booking", systemImage: "doc.on.clipboard", action: onImport)
+        .typeStyle(.labelMedium).foregroundStyle(Palette.ink)
+        .buttonStyle(.glass).buttonBorderShape(.capsule).padding(.top, 6)
     }
     .frame(maxWidth: .infinity).padding(.vertical, 28).padding(.horizontal, 24)
     .surface(radius: Radius.group)
