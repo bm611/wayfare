@@ -37,6 +37,24 @@ extension StampTint {
   }
 }
 
+extension StampTint {
+  /// The trip's second colour, a neighbouring hue to its ink (the Android
+  /// theme's tertiary). Only the AI sparkle uses it, shading from ink into it.
+  var spark: Color {
+    switch self {
+    case .peach: Color(light: 0x655F31, dark: 0xD0C890)
+    case .sky: Color(light: 0x62597C, dark: 0xCBC1E9)
+    case .sage: Color(light: 0x39656D, dark: 0xA1CED7)
+    case .lilac: Color(light: 0x7D5261, dark: 0xEEB8C9)
+    }
+  }
+
+  /// Ink into spark, top-leading to bottom-trailing: what marks an AI feature.
+  var sparkGradient: LinearGradient {
+    LinearGradient(colors: [ink, spark], startPoint: .topLeading, endPoint: .bottomTrailing)
+  }
+}
+
 extension Trip {
   /// The trip's stamp tint, which its card and page take as their colour.
   var tint: StampTint { StampStyle(tripId: id).tint }

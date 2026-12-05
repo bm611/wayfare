@@ -102,7 +102,7 @@ struct PlanSection: View {
         "Add flights, stays and things to do, and they fall into place day by day. Or paste a confirmation email and Wayfare picks out the details."
       )
       .typeStyle(.bodyMedium).foregroundStyle(Palette.ash).multilineTextAlignment(.center)
-      Button("Paste a booking", systemImage: "doc.on.clipboard", action: onImport)
+      Button("Paste a booking", systemImage: "sparkles", action: onImport)
         .typeStyle(.labelMedium).foregroundStyle(Palette.ink)
         .buttonStyle(.glass).buttonBorderShape(.capsule).padding(.top, 6)
     }

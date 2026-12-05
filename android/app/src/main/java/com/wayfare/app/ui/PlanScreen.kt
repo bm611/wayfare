@@ -20,7 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.ExpandLess
@@ -134,7 +134,7 @@ fun LazyListScope.planSection(
             body = "Add flights, stays and things to do, and they fall into place day by day. " +
                 "Or paste a confirmation email and Wayfare picks out the details.",
         ) {
-            SecondaryButton("Paste a booking", icon = Icons.Outlined.ContentPaste, onClick = onImport)
+            SecondaryButton("Paste a booking", icon = Icons.Outlined.AutoAwesome, onClick = onImport)
         }
     }
 

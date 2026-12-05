@@ -10,6 +10,8 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
@@ -39,10 +41,9 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
-import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Done
 import androidx.compose.material.icons.outlined.Edit
@@ -105,7 +106,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.ClipEntry
@@ -413,19 +419,17 @@ private fun TripToolbar(
         contentPadding = PaddingValues(4.dp),
         scrollBehavior = scrollBehavior,
     ) {
-        // Reading a pasted booking belongs to the plan only, so it folds away on Budget.
+        // Reading a pasted booking belongs to the plan only, so it folds away on
+        // Budget. It reads the booking with AI, so it wears the sparkle.
         AnimatedVisibility(
             visible = view == TripView.Plan,
-            enter = fadeIn() + expandHorizontally(),
-            exit = fadeOut() + shrinkHorizontally(),
+            enter = fadeIn() + scaleIn(initialScale = 0.6f) + expandHorizontally(),
+            exit = fadeOut() + scaleOut(targetScale = 0.6f) + shrinkHorizontally(),
         ) {
-            IconButton(onClick = onPaste, Modifier.padding(end = 4.dp)) {
-                Icon(Icons.Outlined.ContentPaste, "Paste a booking")
-            }
+            AiSparkleButton(onClick = onPaste, label = "Paste a booking", modifier = Modifier.padding(end = ButtonGroupDefaults.ConnectedSpaceBetween))
         }
-        // Round on the outside, small corners where the segments meet, 2dp apart.
-        // The chosen one morphs into a full pill in the secondary container with
-        // a tick, the standard connected-group selection.
+        // Only the chosen segment has a container: it morphs into a full pill,
+        // and the other sits straight on the bar, so there is one tone, not three.
         Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
             listOf(
                 Triple(TripView.Plan, "Plan", Icons.Outlined.Map),
@@ -443,18 +447,51 @@ private fun TripToolbar(
                     shapes = if (index == 0) ButtonGroupDefaults.connectedLeadingButtonShapes()
                     else ButtonGroupDefaults.connectedTrailingButtonShapes(),
                     colors = ToggleButtonDefaults.colors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        containerColor = Color.Transparent,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                         checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ),
                 ) {
-                    Icon(if (checked) Icons.Outlined.Check else icon, null, Modifier.size(18.dp))
+                    Icon(icon, null, Modifier.size(18.dp))
                     Spacer(Modifier.size(ToggleButtonDefaults.IconSpacing))
                     Text(label, style = MaterialTheme.typography.labelLargeEmphasized)
                 }
             }
         }
+    }
+}
+
+/**
+ * The bar's one AI action. It sits straight on the bar like an unchosen tab, so
+ * only the sparkle marks it: shaded from the trip's primary into its tertiary
+ * tone. The solid add button stays the primary action.
+ */
+@Composable
+private fun AiSparkleButton(onClick: () -> Unit, label: String, modifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    val ink = Brush.linearGradient(listOf(scheme.primary, scheme.tertiary))
+    Box(
+        modifier
+            .size(56.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick, role = Role.Button)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Outlined.AutoAwesome,
+            contentDescription = null,
+            modifier = Modifier
+                .size(24.dp)
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithCache {
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(ink, blendMode = BlendMode.SrcAtop)
+                    }
+                },
+        )
     }
 }
 
@@ -526,14 +563,13 @@ private fun TripDetailContent(
     }
 
     // The toolbar tucks away while reading down. Bring it back on a switch, and
-    // whenever the showing list is too short to scroll it back into view.
+    // once the showing list has nothing more below: at the end of the page (or
+    // on one too short to scroll) there is no scroll up left to fetch it.
     val activeList = if (state.view == TripView.Plan) planList else budgetList
-    val stuck by remember(activeList) {
-        derivedStateOf { !activeList.canScrollForward && !activeList.canScrollBackward }
-    }
+    val atEnd by remember(activeList) { derivedStateOf { !activeList.canScrollForward } }
     val revealSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     LaunchedEffect(state.view) { revealToolbar(toolbarScroll.state, revealSpec) }
-    LaunchedEffect(stuck) { if (stuck) revealToolbar(toolbarScroll.state, revealSpec) }
+    LaunchedEffect(atEnd) { if (atEnd) revealToolbar(toolbarScroll.state, revealSpec) }
 
     val viewIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val viewOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()

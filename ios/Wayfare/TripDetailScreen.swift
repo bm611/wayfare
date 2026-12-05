@@ -171,9 +171,16 @@ struct TripDetailScreen: View {
     }
     ToolbarSpacer(.flexible, placement: .bottomBar)
     // Reading a pasted booking belongs to the plan, so it steps aside on Budget.
+    // It reads the booking with AI, so it wears the sparkle in the trip's colours.
     if current == .plan {
       ToolbarItem(placement: .bottomBar) {
-        Button("Paste a booking", systemImage: "doc.on.clipboard") { importing = true }
+        Button { importing = true } label: {
+          Label {
+            Text("Paste a booking")
+          } icon: {
+            Image(systemName: "sparkles").foregroundStyle(trip.tint.sparkGradient)
+          }
+        }
       }
     }
     ToolbarItem(placement: .bottomBar) {
