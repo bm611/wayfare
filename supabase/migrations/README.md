@@ -16,3 +16,10 @@ absolute M/L/C/Q/Z on a 64×64 grid by the background function, and stored in
 `trips.cover_art`. It drops `cover_path` and the `trip-covers` bucket, and sends
 every trip back to `idle` so the clients ask for a stamp on the next load. The
 claim / set / status handshake above is unchanged.
+
+`20261205_plan_items` adds the day-by-day trip plan: one `plan_items` table for
+every kind of item, owner-only under RLS. An item can point at the expense that
+paid for it through a composite key on `(expense_id, trip_id)`, so the expense
+must be on the same trip; that is why the migration also adds a unique
+constraint on `expenses (id, trip_id)`. Deleting the expense unlinks the item and
+leaves it on the plan. The rules are covered by `tests/sql/plan-items.mjs`.

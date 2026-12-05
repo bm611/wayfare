@@ -15,16 +15,11 @@ const rise = {
  * A trip card led by its passport stamp. The stamp names the place, so the
  * card names the trip, when it runs, and what it has cost so far.
  */
-export function TripCard({ trip, travellers = 1 }: { trip: TripWithSpend; travellers?: number }) {
+export function TripCard({ trip }: { trip: TripWithSpend }) {
   const phase = tripPhase(trip);
   const counting = phase.kind === "active" || phase.kind === "upcoming";
   // An undated trip's section and stamp already say so; don't say it a third time.
-  const meta = [
-    trip.start_date || trip.end_date ? dateRange(trip.start_date, trip.end_date) : null,
-    travellers > 1 ? `${travellers} travellers` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const meta = trip.start_date || trip.end_date ? dateRange(trip.start_date, trip.end_date) : "";
   const spend = spendText(trip);
 
   return (

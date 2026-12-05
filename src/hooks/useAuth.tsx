@@ -64,7 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       async signInWithGoogle() {
         const { error } = await supabase.auth.signInWithOAuth({
           provider: "google",
-          // Back to /auth rather than /: the route forwards to whatever invite path was
+          // Back to /auth rather than /: the route forwards to whatever deep link was
           // stashed before the redirect, the same as it does after a password sign-in.
           options: { redirectTo: `${window.location.origin}/auth` },
         });

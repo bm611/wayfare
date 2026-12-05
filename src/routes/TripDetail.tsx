@@ -11,7 +11,6 @@ import {
   PencilSimple,
   Plus,
   Trash,
-  UsersThree,
   Wallet,
 } from "@phosphor-icons/react";
 import { BudgetMeter } from "../components/BudgetMeter";
@@ -22,14 +21,11 @@ import { Sheet } from "../components/Sheet";
 import { Button } from "../components/Button";
 import { IconButton } from "../components/Brand";
 import { Menu } from "../components/Menu";
-import { ShareSheet } from "../components/ShareSheet";
 import { TripSheet } from "../components/TripSheet";
 import { CATEGORY_LIST } from "../lib/categories";
 import { EmptyState, ErrorNote, ExpenseRowSkeleton } from "../components/States";
 import { useExpenses } from "../hooks/useExpenses";
-import { useMembers } from "../hooks/useMembers";
 import { useTrip } from "../hooks/useTrips";
-import { useAuth } from "../hooks/useAuth";
 import { dateRange, money, phaseLabel, shortDate, symbolFor, tripPhase } from "../lib/format";
 import { cx } from "../lib/cx";
 import type { Expense } from "../lib/types";
@@ -38,7 +34,6 @@ import type { Expense } from "../lib/types";
 export function TripDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
   const { trip, loading: tripLoading, error: tripError, updateTrip, removeTrip } = useTrip(id);
   const {
     expenses,
@@ -53,44 +48,24 @@ export function TripDetail() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Expense | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
   const [tripSheetOpen, setTripSheetOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [payerFilter, setPayerFilter] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
-
-  const membership = useMembers(id);
-  const isOwner = !!trip && trip.user_id === user?.id;
-  const isShared = membership.members.length > 1;
-  const payerNames = useMemo(
-    () => new Map(membership.members.map((m) => [m.user_id, m.is_you ? "You" : firstName(m.display_name)])),
-    [membership.members],
-  );
-
-  async function leave() {
-    try {
-      await membership.leaveTrip();
-      navigate("/", { replace: true });
-    } catch {
-      // The sheet keeps showing; the member list is still accurate.
-    }
-  }
 
   const spent = useMemo(() => expenses.reduce((sum, e) => sum + e.amount, 0), [expenses]);
   const filteredExpenses = useMemo(() => expenses.filter((expense) =>
     (!categoryFilter || expense.category === categoryFilter) &&
-    (!payerFilter || expense.user_id === payerFilter) &&
     `${expense.title} ${expense.note ?? ""}`.toLowerCase().includes(search.trim().toLowerCase()),
-  ), [expenses, categoryFilter, payerFilter, search]);
+  ), [expenses, categoryFilter, search]);
   const days = useMemo(() => groupByDay(filteredExpenses), [filteredExpenses]);
-  const hasFilters = !!(search || categoryFilter || payerFilter);
+  const hasFilters = !!(search || categoryFilter);
   // A control stays on screen while it is narrowing the ledger, and hiding it
   // clears it, so a search or filter can never keep working out of sight.
   const showSearch = searchOpen || !!search;
-  const showFilters = filtersOpen || !!categoryFilter || !!payerFilter;
+  const showFilters = filtersOpen || !!categoryFilter;
 
   if (tripError) {
     return (
@@ -157,9 +132,8 @@ export function TripDetail() {
     <main className="mx-auto max-w-[700px] px-6 pb-32 pt-4">
       <TopBar
         onBack={() => navigate("/")}
-        onShare={() => setShareOpen(true)}
-        onEdit={isOwner ? () => setTripSheetOpen(true) : undefined}
-        onDelete={isOwner ? () => setConfirmOpen(true) : undefined}
+        onEdit={() => setTripSheetOpen(true)}
+        onDelete={() => setConfirmOpen(true)}
       />
 
       <motion.div
@@ -203,19 +177,14 @@ export function TripDetail() {
               </p>
               <BudgetMeter spent={spent} budget={trip.budget} track="hairline" />
             </>
-          ) : isOwner ? (
+          ) : (
             <button onClick={() => setTripSheetOpen(true)} className="press min-h-11 self-start type-label text-ink">
               Set a budget
             </button>
-          ) : null}
+          )}
           {!over && availablePerDay !== null && daysLeft !== null && (
             <p className="tabular type-body text-ash">
               {cash(availablePerDay)} available per day · {daysLeft} {daysLeft === 1 ? "day" : "days"} left, including today
-            </p>
-          )}
-          {isShared && (
-            <p className="type-body-sm text-ash">
-              Group budget · includes everyone’s expenses. This tracks spending, not who owes whom.
             </p>
           )}
         </section>
@@ -261,7 +230,6 @@ export function TripDetail() {
                 if (showFilters) {
                   setFiltersOpen(false);
                   setCategoryFilter("");
-                  setPayerFilter("");
                 } else setFiltersOpen(true);
               }}
             >
@@ -291,23 +259,13 @@ export function TripDetail() {
             )}
             {showFilters && (
               <Reveal key="filters">
-                <div id="ledger-filters" className={cx("grid gap-2", isShared && "grid-cols-2")}>
+                <div id="ledger-filters" className="grid gap-2">
                   <PillSelect label="Category" value={categoryFilter} onChange={setCategoryFilter}>
                     <option value="">All categories</option>
                     {CATEGORY_LIST.map((category) => (
                       <option key={category.key} value={category.key}>{category.label}</option>
                     ))}
                   </PillSelect>
-                  {isShared && (
-                    <PillSelect label="Paid by" value={payerFilter} onChange={setPayerFilter}>
-                      <option value="">All travellers</option>
-                      {membership.members.map((member) => (
-                        <option key={member.user_id} value={member.user_id}>
-                          {member.is_you ? "You" : member.display_name ?? "Traveller"}
-                        </option>
-                      ))}
-                    </PillSelect>
-                  )}
                 </div>
               </Reveal>
             )}
@@ -323,7 +281,6 @@ export function TripDetail() {
                 onClick={() => {
                   setSearch("");
                   setCategoryFilter("");
-                  setPayerFilter("");
                 }}
               >
                 Clear filters
@@ -351,7 +308,7 @@ export function TripDetail() {
                           key={expense.id}
                           expense={expense}
                           currency={trip.currency}
-                          canDelete={expense.user_id === user?.id}
+                          canDelete
                           onDelete={deleteExpense}
                           onSelect={openEdit}
                         />
@@ -370,22 +327,10 @@ export function TripDetail() {
         onClose={() => setSheetOpen(false)}
         currency={trip.currency}
         tripId={trip.id}
-        readOnly={!!editing && editing.user_id !== user?.id}
-        payer={editing ? payerNames.get(editing.user_id) : undefined}
         editing={editing}
         onCreate={addExpense}
         onUpdate={updateExpense}
         onDelete={deleteExpense}
-      />
-
-      <ShareSheet
-        open={shareOpen}
-        onClose={() => setShareOpen(false)}
-        tripName={trip.name}
-        shareCode={trip.share_code}
-        isOwner={isOwner}
-        membership={membership}
-        onLeave={() => void leave()}
       />
 
       <TripSheet
@@ -403,7 +348,7 @@ export function TripDetail() {
       >
         <p className="type-body text-ash">
           This removes the trip and all{" "}
-          <span className="tabular text-ink">{expenses.length}</span> expenses on it for every traveller.
+          <span className="tabular text-ink">{expenses.length}</span> expenses on it.
           It cannot be undone.
         </p>
         <div className="mt-6 flex gap-3">
@@ -475,17 +420,14 @@ function PillSelect({
 
 function TopBar({
   onBack,
-  onShare,
   onEdit,
   onDelete,
 }: {
   onBack: () => void;
-  onShare?: () => void;
   onEdit?: () => void;
   onDelete?: () => void;
 }) {
   const items = [
-    onShare && { label: "Travellers & sharing", icon: <UsersThree size={18} />, onSelect: onShare },
     onEdit && { label: "Edit trip", icon: <PencilSimple size={18} />, onSelect: onEdit },
     onDelete && { label: "Delete trip", icon: <Trash size={18} />, onSelect: onDelete, destructive: true },
   ].filter((item) => !!item);
@@ -498,11 +440,6 @@ function TopBar({
       {items.length > 0 && <Menu label="Trip options" icon={<DotsThree size={22} weight="bold" />} items={items} />}
     </header>
   );
-}
-
-/** "Rosalind Mbeki" -> "Rosalind"; a read-only entry names its payer by one word. */
-function firstName(name: string | null) {
-  return name?.trim().split(/\s+/)[0] ?? "Someone";
 }
 
 function groupByDay(expenses: Expense[]) {

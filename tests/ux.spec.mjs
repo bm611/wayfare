@@ -9,13 +9,13 @@ async function capture(page, options) {
 
 const user = { id: 'traveller-you', aud: 'authenticated', role: 'authenticated', email: 'traveller@example.test', user_metadata: {}, app_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
 const session = { access_token: `${Buffer.from('{"alg":"HS256"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: user.id, exp: 4102444800 })).toString('base64url')}.test`, refresh_token: 'test-refresh', expires_at: 4102444800, expires_in: 3600, token_type: 'bearer', user };
-const trip = { id: 'lisbon', user_id: user.id, name: 'A week in Lisbon', destination: 'Lisbon, Portugal', start_date: '2026-09-03', end_date: '2026-09-09', budget: 1500, currency: 'EUR', accent: 'clay', share_code: 'BCDF2345', cover_status: 'ready', cover_art: null, created_at: '2026-09-01T00:00:00Z' };
+const trip = { id: 'lisbon', user_id: user.id, name: 'A week in Lisbon', destination: 'Lisbon, Portugal', start_date: '2026-09-03', end_date: '2026-09-09', budget: 1500, currency: 'EUR', accent: 'clay', cover_status: 'ready', cover_art: null, created_at: '2026-09-01T00:00:00Z' };
 const expenses = [
   { id: 'flight', title: 'Flights to Lisbon', amount: 200, category: 'flights', user_id: user.id, spent_on: '2026-09-01', note: null },
   { id: 'hotel', title: 'Hotel deposit', amount: 50, category: 'stays', user_id: user.id, spent_on: '2026-09-01', note: null },
-  { id: 'museum', title: 'Museum tickets', amount: 30, category: 'activities', user_id: 'traveller-maya', spent_on: '2026-09-04', note: null },
-  { id: 'souvenirs', title: 'Souvenirs', amount: 20, category: 'shopping', user_id: 'traveller-maya', spent_on: '2026-09-04', note: null },
-  { id: 'dinner', title: 'Dinner by the river', amount: 50, category: 'food', user_id: 'traveller-maya', spent_on: '2026-09-05', note: 'Booked a table outside' },
+  { id: 'museum', title: 'Museum tickets', amount: 30, category: 'activities', user_id: user.id, spent_on: '2026-09-04', note: null },
+  { id: 'souvenirs', title: 'Souvenirs', amount: 20, category: 'shopping', user_id: user.id, spent_on: '2026-09-04', note: null },
+  { id: 'dinner', title: 'Dinner by the river', amount: 50, category: 'food', user_id: user.id, spent_on: '2026-09-05', note: 'Booked a table outside' },
   { id: 'tram', title: 'Tram tickets', amount: 10, category: 'transport', user_id: user.id, spent_on: '2026-09-05', note: null },
 ].map((expense) => ({ ...expense, trip_id: trip.id, original_currency: null, original_amount: null, fx_rate: null, created_at: '2026-09-05T10:00:00Z' }));
 
@@ -54,15 +54,10 @@ async function mockApp(page, options = {}) {
         rows = rows.map((row) => row.id === id ? { ...row, ...body } : row);
         data = rows.find((row) => row.id === id);
       } else data = rows;
-    } else if (url.pathname.endsWith('/trip_members')) data = [
-      { trip_id: trip.id, user_id: user.id, role: 'owner', joined_at: '2026-09-01' },
-      { trip_id: trip.id, user_id: 'traveller-maya', role: 'member', joined_at: '2026-09-02' },
-    ];
-    else if (url.pathname.endsWith('/profiles')) data = [{ id: user.id, display_name: 'Alex' }, { id: 'traveller-maya', display_name: 'Maya' }];
+    } else if (url.pathname.endsWith('/profiles')) data = [{ id: user.id, display_name: 'Alex' }];
     else if (url.pathname.endsWith('/user')) data = user;
     else if (url.pathname.endsWith('/token')) data = session;
     else if (url.pathname.endsWith('/signup')) data = { user, session: null };
-    else if (url.pathname.endsWith('/join_trip')) data = trip.id;
     if (Array.isArray(data) && request.method() === "GET") {
       const offset = Number(url.searchParams.get("offset") ?? 0);
       data = data.slice(offset, offset + Number(url.searchParams.get("limit") ?? data.length));
@@ -82,7 +77,10 @@ test('budget, grouped trips, ledger search and filters', async ({ page }, testIn
   await page.locator('a[href="/trip/lisbon"]').click();
   await expect(page.getByText('Left to spend', { exact: true })).toBeVisible();
   await expect(page.getByText('€228.00')).toBeVisible();
-  await expect(page.getByText('Group budget', { exact: false })).toBeVisible();
+  await expect(page.getByText('Group budget', { exact: false })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Trip options' }).click();
+  await expect(page.getByRole('menuitem', { name: /sharing/i })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await expect(page.getByRole('meter', { name: 'Budget used' })).toHaveAttribute('aria-valuetext', '24% of budget used');
   await expect(page.getByLabel('Search expenses')).toHaveCount(0);
   await expect(page.getByLabel('Category', { exact: true })).toHaveCount(0);
@@ -92,7 +90,7 @@ test('budget, grouped trips, ledger search and filters', async ({ page }, testIn
   await page.getByRole('button', { name: 'Show search' }).click();
   await page.getByLabel('Search expenses').fill('outside');
   await expect(page.getByRole('status')).toHaveText('1 matching expense');
-  await expect(page.getByRole('button', { name: /Dinner by the river/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Dinner by the river/ })).toBeVisible();
   await page.getByRole('button', { name: 'Show filters' }).click();
   await page.getByLabel('Category', { exact: true }).selectOption('transport');
   await expect(page.getByText('No entries match these filters.')).toBeVisible();
@@ -101,8 +99,8 @@ test('budget, grouped trips, ledger search and filters', async ({ page }, testIn
   await page.getByText('Spending by category', { exact: true }).click();
   await page.getByRole('button', { name: /Food/ }).click();
   await expect(page.getByLabel('Category', { exact: true })).toHaveValue('food');
-  await page.getByLabel('Paid by', { exact: true }).selectOption(user.id);
-  await expect(page.getByRole('status')).toHaveText('0 matching expenses');
+  await expect(page.getByLabel('Paid by', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveText('1 matching expense');
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -165,17 +163,14 @@ test('fast entry, currency preference, focus, discard and busy protection', asyn
   await capture(page, { path: testInfo.outputPath('short-scrolled.png') });
 });
 
-test('other travellers entries are read-only and own entries remain editable', async ({ page }, testInfo) => {
+test('every entry opens for editing and there is no way to join a trip', async ({ page }) => {
   await mockApp(page);
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Join a trip' })).toHaveCount(0);
+  await page.goto('/join/BCDF2345');
+  await expect(page).toHaveURL('http://127.0.0.1:5187/');
   await page.goto('/trip/lisbon');
-  await page.getByRole('button', { name: /Dinner by the river/ }).click();
-  await expect(page.getByRole('dialog')).toContainText('Paid by Maya');
-  await expect(page.getByRole('button', { name: 'Delete entry' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
-  await capture(page, { path: testInfo.outputPath('read-only.png') });
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByRole('button', { name: /^Tram tickets/ }).click();
+  await page.getByRole('button', { name: /^Dinner by the river/ }).click();
   await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Delete entry' })).toBeVisible();
 });
@@ -339,8 +334,8 @@ test('switching trips ignores a late response from the previous ledger', async (
     window.history.pushState({}, '', '/trip/kyoto');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
-  await expect(page.getByRole('button', { name: /Dinner by the river/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Dinner by the river/ })).toBeVisible();
   release();
-  await expect(page.getByRole('button', { name: /Dinner by the river/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Dinner by the river/ })).toBeVisible();
   await expect(page.getByRole('meter', { name: 'Budget used' })).toHaveAttribute('aria-valuetext', '24% of budget used');
 });
